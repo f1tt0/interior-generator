@@ -1,0 +1,39 @@
+{
+  "name": "interior-generator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "husky",
+    "lint": "eslint . --max-warnings 0",
+    "lint:styles": "stylelint \"**/*.{css,scss}\" --allow-empty-input --max-warnings 0",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run lint:styles && npm run format:check && npm run typecheck && npm run test --if-present && npm run build --if-present"
+  },
+  "lint-staged": {
+    "*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}": [
+      "eslint --max-warnings 0",
+      "prettier --check"
+    ],
+    "*.{css,scss}": [
+      "stylelint --max-warnings 0",
+      "prettier --check"
+    ],
+    "*.{md,json,yml,yaml,html}": "prettier --check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.2",
+    "stylelint": "^18.2.0",
+    "stylelint-config-standard-scss": "^18.0.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}
