@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "strict": true,
-    "allowJs": true,
+    "types": ["vite/client"],
+    "isolatedModules": true,
     "noEmit": true,
     "target": "ES2022",
     "module": "ESNext",
@@ -9,5 +10,5 @@
     "jsx": "react-jsx",
     "skipLibCheck": true
   },
-  "exclude": ["node_modules", "dist", "coverage"]
+  "include": ["src", "vite.config.ts"]
 }
