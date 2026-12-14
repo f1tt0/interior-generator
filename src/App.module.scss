@@ -1,87 +1,418 @@
-@use 'sass:color';
-@use './styles/variables' as *;
-@use './styles/mixins' as *;
-
 .app {
-  width: min(100% - #{$space-8}, 80rem);
-  margin-inline: auto;
-  padding-block: $space-6 $space-12;
+  --panel: #fff;
+  --ink: #242424;
+  --field: #f1f2f3;
+  --grid: #cdd1d5;
+  --line: #d6d9de;
+  --hover: #ededed;
+  --mono: 'IBM Plex Mono', monospace;
 
-  @include up-to($breakpoint-tablet) {
-    width: min(100% - #{$space-4}, 80rem);
-    padding-top: $space-4;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--field);
+  color: var(--ink);
+  font:
+    15px/1.4 'IBM Plex Sans Condensed',
+    'IBM Plex Sans',
+    sans-serif;
+
+  &[data-theme='night'] {
+    --panel: #202326;
+    --ink: #f2f2f2;
+    --field: #151719;
+    --grid: #393c40;
+    --line: #414449;
+    --hover: #323232;
   }
+
+  &[data-theme='blue'] {
+    --panel: #174b79;
+    --ink: #f2faff;
+    --field: #103e6a;
+    --grid: #396388;
+    --line: #5387ac;
+    --hover: #2c608f;
+  }
+
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: inherit;
+    background: transparent;
+    transition:
+      background-color 110ms,
+      border-color 110ms,
+      transform 80ms;
+
+    &:hover {
+      background: var(--hover);
+    }
+
+    &:active {
+      transform: translateY(1px) scale(0.97);
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentcolor;
+      outline-offset: 1px;
+    }
+
+    &[aria-pressed='true'] {
+      border-color: color-mix(in srgb, var(--ink) 40%, var(--panel));
+      background: color-mix(in srgb, var(--ink) 10%, var(--panel));
+    }
+
+    &[aria-pressed='true']:hover {
+      background: color-mix(in srgb, var(--ink) 16%, var(--panel));
+    }
+  }
+}
+
+.header,
+.footer,
+.level,
+.themes,
+.control,
+.name,
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header,
+.footer,
+.tools {
+  background: var(--panel);
+  padding: 10px 16px;
+}
+
+.header {
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+
+  strong {
+    font-size: 17px;
+    font-weight: 600;
+  }
+}
+
+.logo {
+  background: var(--ink);
+  color: var(--panel);
+  padding: 4px 6px;
+  font: 16px var(--mono);
+  border-radius: 3px;
+}
+
+.themes,
+.zoom {
+  margin-left: auto;
+  gap: 3px;
+}
+
+.control {
+  padding: 6px 10px;
+  min-height: 34px;
+}
+
+.landing {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  padding: 36px 5%;
+  background-image:
+    linear-gradient(
+      color-mix(in srgb, var(--grid) 40%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--grid) 40%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 24px 24px;
+}
+
+.start {
+  width: min(100%, 930px);
+  margin: auto;
+
+  h1 {
+    font-size: clamp(27px, 3vw, 36px);
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    margin: 0 0 22px;
+  }
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.app .card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+  padding: 16px;
+  background: var(--panel);
+  border-color: var(--line);
+
+  &:hover {
+    background: var(--panel);
+    border-color: var(--ink);
+  }
+}
+
+.sketch {
+  display: block;
+  width: 100%;
+  padding: 6%;
+  margin-bottom: 12px;
+  background-color: var(--field);
+  background-image: radial-gradient(var(--grid) 0.9px, transparent 1px);
+  background-size: 12px 12px;
+  background-position: center;
+}
+
+.name {
+  width: 100%;
+  justify-content: space-between;
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.description {
+  opacity: 0.8;
 }
 
 .workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.tools {
+  width: 178px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+
+.dimensions {
   display: grid;
-  grid-template-columns: 26rem minmax(0, 1fr);
-  align-items: start;
-  gap: $space-6;
-  margin-top: $space-6;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 15px;
+  border-top: 1px solid var(--line);
 
-  @include up-to($breakpoint-laptop) {
-    grid-template-columns: 22rem minmax(0, 1fr);
-    gap: $space-4;
-  }
-
-  @include up-to($breakpoint-tablet) {
-    grid-template-columns: minmax(0, 1fr);
-    margin-top: $space-4;
-  }
-}
-
-.panel {
-  min-width: 0;
-  padding: $space-6;
-  border: 1px solid $color-border;
-  border-radius: $radius;
-  background: $color-surface;
-
-  @include up-to($breakpoint-tablet) {
-    padding: $space-4;
-  }
-}
-
-.panelTitle {
-  margin: 0 0 $space-4;
-  font-size: 1.125rem;
-}
-
-.sample {
-  max-width: 36rem;
-  margin: 0;
-  overflow: hidden;
-  border-radius: $radius;
-  color: $color-on-accent;
-  background: $color-accent;
-
-  img {
-    display: block;
+  input {
+    margin-top: 4px;
+    font: 14px var(--mono);
+    padding: 7px;
     width: 100%;
+    background: var(--field);
+    color: inherit;
+    border: 1px solid var(--line);
+    border-radius: 4px;
   }
 
-  figcaption {
-    display: flex;
-    justify-content: space-between;
-    padding: $space-3 $space-4;
-    border-top: 1px solid color.change($color-on-accent, $alpha: 0.31);
-  }
-}
-
-.plans {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: $space-4;
-
-  @include up-to($breakpoint-tablet) {
-    grid-template-columns: minmax(0, 1fr);
+  .control {
+    justify-content: center;
+    border-color: var(--line);
   }
 }
 
-.note {
-  margin: $space-4 0 0;
-  color: $color-text-muted;
-  font-size: 0.875rem;
-  line-height: 1.5;
+.canvas {
+  &:focus-visible {
+    outline: 1px solid var(--ink);
+    outline-offset: -1px;
+  }
+
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  user-select: none;
+  touch-action: none;
+
+  &[data-pan='true']:not([data-dot='true']) {
+    cursor: grab;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
+  &[data-dot='true'] {
+    cursor: none;
+  }
+
+  .pointerDot {
+    pointer-events: none;
+    fill: currentcolor;
+    stroke: var(--panel);
+    stroke-width: 1.5px;
+    transition: r 90ms ease-out;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  &:has([data-contour]:hover) .pointerDot {
+    r: 6px;
+  }
+
+  &[data-dot='true']:active .pointerDot {
+    r: 3px;
+  }
+
+  text {
+    pointer-events: none;
+    font: 13px var(--mono);
+    fill: currentcolor;
+    text-anchor: middle;
+  }
+
+  [data-contour] {
+    transition: fill-opacity 110ms;
+  }
+
+  &[data-select='true'] [data-contour]:hover {
+    fill-opacity: 0.1;
+  }
+
+  [data-contour][data-selected='true'] {
+    fill-opacity: 0.16;
+    stroke-width: 4px;
+  }
+}
+
+.footer {
+  border-top: 1px solid var(--line);
+  padding: 5px 12px;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.footer output,
+.zoom {
+  font: 12px var(--mono);
+}
+
+@media (width<=760px) {
+  .header {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .themes span,
+  .header:has(.level) strong {
+    display: none;
+  }
+
+  .cards {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .app .card {
+    display: grid;
+    grid-template-columns: 28% 1fr;
+    gap: 4px 12px;
+    padding: 12px;
+  }
+
+  .sketch {
+    grid-row: span 2;
+    align-self: center;
+    margin: 0;
+  }
+
+  .name {
+    font-size: 18px;
+  }
+
+  .workspace {
+    flex-direction: column;
+  }
+
+  .tools {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 6px;
+    max-height: 45%;
+    border: none;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .control {
+    padding: 5px;
+    gap: 4px;
+    justify-content: center;
+    font-size: 14px;
+  }
+
+  .dimensions {
+    grid-column: 1/-1;
+    grid-template-columns: 1fr 1fr auto;
+    align-items: end;
+    gap: 6px;
+    padding: 4px;
+    margin: 0;
+
+    strong {
+      display: none;
+    }
+
+    span {
+      grid-column: 1/-1;
+    }
+  }
+
+  .footer {
+    gap: 5px;
+    padding: 5px;
+  }
+
+  .footer > span {
+    display: none;
+  }
+
+  .canvas {
+    width: 100%;
+    min-height: 0;
+  }
+}
+
+@media (width<=390px) {
+  .tools .control svg {
+    display: none;
+  }
+
+  .level svg {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app button {
+    transition: none;
+
+    &:active {
+      transform: none;
+    }
+  }
 }
