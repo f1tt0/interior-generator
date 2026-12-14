@@ -51,6 +51,7 @@ export type Project = Readonly<{
   id: string;
   name: string;
   kind: 'house' | 'apartment' | 'empty';
+  site?: Readonly<{ width: number; depth: number }>;
   floors: readonly Floor[];
   objects: readonly PlanObject[];
 }>;
