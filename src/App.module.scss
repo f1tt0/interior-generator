@@ -1,54 +1,60 @@
-$blue: #234bc0;
+@use 'sass:color';
+@use './styles/variables' as *;
+@use './styles/mixins' as *;
 
-.page {
+.app {
+  width: min(100% - #{$space-8}, 80rem);
+  margin-inline: auto;
+  padding-block: $space-6 $space-12;
+
+  @include up-to($breakpoint-tablet) {
+    width: min(100% - #{$space-4}, 80rem);
+    padding-top: $space-4;
+  }
+}
+
+.workspace {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: clamp(2rem, 6vw, 6rem);
-  width: min(88%, 70rem);
-  min-height: 100svh;
-  margin: auto;
-  padding-block: 3rem;
+  grid-template-columns: 26rem minmax(0, 1fr);
+  align-items: start;
+  gap: $space-6;
+  margin-top: $space-6;
 
-  @media (width <= 48rem) {
-    grid-template-columns: 1fr;
-    align-content: center;
-    max-width: 30rem;
+  @include up-to($breakpoint-laptop) {
+    grid-template-columns: 22rem minmax(0, 1fr);
+    gap: $space-4;
+  }
+
+  @include up-to($breakpoint-tablet) {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: $space-4;
   }
 }
 
-.status {
-  margin: 0;
-  color: $blue;
-  font-size: 0.8rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
+.panel {
+  min-width: 0;
+  padding: $space-6;
+  border: 1px solid $color-border;
+  border-radius: $radius;
+  background: $color-surface;
 
-.title {
-  margin: 1.5rem 0;
-  font-size: clamp(2rem, 7.8vw, 6.5rem);
-  letter-spacing: -0.065em;
-  line-height: 0.98;
-
-  @media (width <= 48rem) {
-    font-size: min(16vw, 5rem);
+  @include up-to($breakpoint-tablet) {
+    padding: $space-4;
   }
 }
 
-.description {
-  max-width: 38ch;
-  margin: 0;
-  color: #435676;
+.panelTitle {
+  margin: 0 0 $space-4;
   font-size: 1.125rem;
-  line-height: 1.6;
 }
 
-.preview {
+.sample {
+  max-width: 36rem;
   margin: 0;
-  color: white;
-  background: $blue;
+  overflow: hidden;
+  border-radius: $radius;
+  color: $color-on-accent;
+  background: $color-accent;
 
   img {
     display: block;
@@ -58,7 +64,24 @@ $blue: #234bc0;
   figcaption {
     display: flex;
     justify-content: space-between;
-    padding: 1rem 6%;
-    border-top: 1px solid #ffffff50;
+    padding: $space-3 $space-4;
+    border-top: 1px solid color.change($color-on-accent, $alpha: 0.31);
   }
+}
+
+.plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: $space-4;
+
+  @include up-to($breakpoint-tablet) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.note {
+  margin: $space-4 0 0;
+  color: $color-text-muted;
+  font-size: 0.875rem;
+  line-height: 1.5;
 }
