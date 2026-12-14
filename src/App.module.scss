@@ -1,5 +1,7 @@
 .app {
   --panel: #fff;
+  --highlight: #1263cf;
+  --wall: #38404b;
   --ink: #242424;
   --field: #f1f2f3;
   --grid: #cdd1d5;
@@ -19,6 +21,8 @@
 
   &[data-theme='night'] {
     --panel: #202326;
+    --highlight: #5eacff;
+    --wall: #737f90;
     --ink: #f2f2f2;
     --field: #151719;
     --grid: #393c40;
@@ -28,6 +32,8 @@
 
   &[data-theme='blue'] {
     --panel: #174b79;
+    --highlight: #59c2ff;
+    --wall: #52789c;
     --ink: #f2faff;
     --field: #103e6a;
     --grid: #396388;
@@ -201,7 +207,7 @@
 }
 
 .tools {
-  width: 178px;
+  width: 204px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -212,15 +218,16 @@
 
 .dimensions {
   display: grid;
-  gap: 12px;
-  margin-top: 12px;
-  padding-top: 15px;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--line);
 
-  input {
-    margin-top: 4px;
+  input,
+  select {
+    margin-top: 2px;
     font: 14px var(--mono);
-    padding: 7px;
+    padding: 5px;
     width: 100%;
     background: var(--field);
     color: inherit;
@@ -285,18 +292,60 @@
     text-anchor: middle;
   }
 
-  [data-contour] {
-    transition: fill-opacity 110ms;
+  &[data-draw='true'] {
+    cursor: crosshair;
   }
 
-  &[data-select='true'] [data-contour]:hover {
-    fill-opacity: 0.1;
+  .measure,
+  .label {
+    pointer-events: none;
   }
 
-  [data-contour][data-selected='true'] {
-    fill-opacity: 0.16;
+  .measure text {
+    paint-order: stroke;
+    stroke: var(--field);
     stroke-width: 4px;
+    font-size: 12px;
   }
+
+  .label text {
+    fill: #222b36;
+  }
+
+  .label text:first-child {
+    font:
+      600 15px 'IBM Plex Sans',
+      sans-serif;
+  }
+
+  .room {
+    transition: fill-opacity 110ms;
+    fill-opacity: 1;
+  }
+
+  &[data-select='true'] .room:hover {
+    fill-opacity: 0.88;
+  }
+
+  &[data-select='true'] .wall:hover line:first-child {
+    stroke: var(--highlight);
+  }
+}
+
+.actions {
+  display: flex;
+  gap: 4px;
+  grid-column: span 2;
+  justify-content: space-between;
+}
+
+.actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tools > span {
+  grid-column: 1/-1;
 }
 
 .footer {
@@ -309,6 +358,18 @@
 .footer output,
 .zoom {
   font: 12px var(--mono);
+}
+
+@media (height<=730px) and (width>760px) {
+  .tools {
+    gap: 2px;
+    padding: 8px 12px;
+  }
+
+  .tools .control {
+    min-height: 30px;
+    padding-block: 3px;
+  }
 }
 
 @media (width<=760px) {
@@ -367,7 +428,7 @@
 
   .dimensions {
     grid-column: 1/-1;
-    grid-template-columns: 1fr 1fr auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: end;
     gap: 6px;
     padding: 4px;
@@ -398,7 +459,7 @@
 }
 
 @media (width<=390px) {
-  .tools .control svg {
+  .tools > .control svg {
     display: none;
   }
 

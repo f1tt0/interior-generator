@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   Hand,
+  Undo2,
+  Redo2,
+  PencilRuler,
+  Square,
+  Lock,
+  Unlock,
+  Trash2,
   MousePointer2,
   Grid2X2,
   Magnet,
@@ -12,6 +19,20 @@ import type { Point, Project } from '../types';
 import { defaultCamera, zoomAt, toPlan } from '../editor/workspace';
 import { parseNumber, formatNumber } from './RoomForm/roomDraft';
 import s from '../App.module.scss';
+
+import { PlanDrawing } from './PlanDrawing';
+import { RoomInspector, WallInspector, WallOptions } from './Inspector';
+import { usePlan } from '../editor/usePlan';
+import {
+  align,
+  draw,
+  shift,
+  partition,
+  horizontal,
+  snapPoint,
+  frameOf,
+} from '../editor/walls';
+import type { Segment } from '../editor/rooms';
 
 function Dimensions({
   project,
@@ -83,53 +104,210 @@ function Dimensions({
   );
 }
 
-export default function Workspace({
-  project,
-  onResize,
-}: {
-  project: Project;
-  onResize: (p: Project) => void;
-}) {
+type Tool = 'wall' | 'room' | null;
+type Gesture = {
+  id: number;
+  start: Point;
+  camera: Point;
+  hit: string | null;
+  mode: 'pan' | 'pick' | 'draw' | 'move';
+  handle: 'a' | 'b' | 'wall';
+  pick: boolean;
+};
+
+export default function Workspace({ project: initial }: { project: Project }) {
+  const {
+    project,
+    state,
+    walls,
+    rooms,
+    wall,
+    item,
+    selected,
+    setSelected,
+    error,
+    setError,
+    commit,
+    update,
+    resize,
+    edit,
+    remove,
+    history,
+  } = usePlan(initial);
+  const [frame, setFrame] = useState(() => frameOf(initial));
+  const [tool, setTool] = useState<Tool>(null);
+  const [style, setStyle] = useState(partition);
+  const [start, setStart] = useState<Point | null>(null);
+  const [moving, setMoving] = useState<Segment[]>([]);
+  const drag = useRef<Gesture | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 1, h: 1 });
   const [camera, setCamera] = useState(defaultCamera);
   const [hand, setHand] = useState(true);
   const [select, setSelect] = useState(true);
-  const [selected, setSelected] = useState(false);
+
   const [space, setSpace] = useState(false);
   const [grid, setGrid] = useState(true);
   const [snap, setSnap] = useState(true);
   const [pointer, setPointer] = useState<Point | null>(null);
-  const dotMode = select && hand;
-  const drag = useRef<{
-    id: number;
-    start: Point;
-    camera: Point;
-    pan: boolean;
-    pick: boolean;
-    hit: boolean;
-    moved: boolean;
-  } | null>(null);
-  const nodes = project.objects.filter((o) => o.kind === 'node');
-  const width = project.site?.width ?? Math.max(0, ...nodes.map((o) => o.x));
-  const depth = project.site?.depth ?? Math.max(0, ...nodes.map((o) => o.y));
+
+  const dotMode = !tool && select && hand;
+  const { width, depth } = frame;
   const scale =
-    Math.max(
-      0.000001,
-      Math.min(size.w / (width || 800), size.h / (depth || 600)) * 0.73,
-    ) * camera.zoom;
+    Math.max(0.000001, Math.min(size.w / width, size.h / depth) * 0.73) *
+    camera.zoom;
   const origin = {
-    x: size.w / 2 + camera.x - (width * scale) / 2,
-    y: size.h / 2 + camera.y - (depth * scale) / 2,
+    x: size.w / 2 + camera.x - frame.x * scale,
+    y: size.h / 2 + camera.y - frame.y * scale,
   };
-  const w = width * scale,
-    h = depth * scale;
-  const point = pointer && toPlan(pointer, origin, scale, snap);
-  function trackPointer(e: React.PointerEvent<SVGSVGElement>) {
-    if (!e.isPrimary || e.pointerType === 'touch') return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    setPointer({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+  function planPoint(p: Point) {
+    const raw = toPlan(p, origin, scale, snap);
+    return snap ? snapPoint(raw, walls, Math.min(30, 10 / scale)) : raw;
   }
+  const point = pointer && planPoint(pointer);
+  const guide = tool === 'wall' && start && point ? align(start, point) : point;
+  const preview =
+    tool && start && guide
+      ? draw(start, guide, style, tool === 'room')
+      : moving;
+  function local(e: React.PointerEvent<SVGSVGElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  function trackPointer(e: React.PointerEvent<SVGSVGElement>) {
+    if (e.isPrimary) setPointer(local(e));
+  }
+  function cancel() {
+    drag.current = null;
+    setMoving([]);
+    setStart(null);
+    setError('');
+  }
+  function choose(next: Tool) {
+    cancel();
+    setTool(next);
+    setSelected(null);
+  }
+  function travel(type: 'undo' | 'redo') {
+    cancel();
+    history(type);
+  }
+  function begin(e: React.PointerEvent<SVGSVGElement>) {
+    if (drag.current || !e.isPrimary || e.button > 1) return;
+    const target = e.target as Element;
+    const hit = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
+    const end = target.getAttribute('data-end');
+    const forcePan = space || e.button === 1;
+    const pick = !forcePan && !tool && select;
+    const mode = forcePan
+      ? 'pan'
+      : tool
+        ? 'draw'
+        : pick && wall && hit === selected && !item?.locked
+          ? 'move'
+          : hand || e.pointerType === 'touch'
+            ? 'pan'
+            : 'pick';
+    e.preventDefault();
+    e.currentTarget.focus();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pos = local(e);
+    setPointer(pos);
+    setError('');
+    drag.current = {
+      id: e.pointerId,
+      start: pos,
+      camera,
+      hit,
+      mode,
+      pick,
+      handle: end === 'a' || end === 'b' ? end : 'wall',
+    };
+    if (mode === 'draw' && tool === 'room') setStart(planPoint(pos));
+  }
+  function motion(action: Gesture, p: Point, finish: boolean) {
+    const dx = p.x - action.start.x,
+      dy = p.y - action.start.y;
+    if (action.mode === 'draw') {
+      if (!finish) return;
+      const end = planPoint(p);
+      if (!start) {
+        setStart(end);
+        return;
+      }
+      const last = tool === 'wall' ? align(start, end) : end;
+      const ok = update([
+        ...walls,
+        ...draw(start, last, style, tool === 'room'),
+      ]);
+      if (tool === 'room') setStart(null);
+      else if (ok) setStart(last);
+      return;
+    }
+    if (Math.hypot(dx, dy) < 4) {
+      if (finish && action.pick) setSelected(action.hit);
+      setMoving([]);
+      return;
+    }
+    if (action.mode === 'pan')
+      setCamera({
+        ...camera,
+        x: action.camera.x + dx,
+        y: action.camera.y + dy,
+      });
+    if (action.mode !== 'move' || !wall) return;
+    const axis = horizontal(wall) === (action.handle === 'wall') ? 'y' : 'x';
+    const base = action.handle === 'b' ? wall.b : wall.a;
+    const offset = (axis === 'x' ? dx : dy) / scale;
+    const target = {
+      ...base,
+      [axis]:
+        base[axis] + Math.round(offset / (snap ? 10 : 1)) * (snap ? 10 : 1),
+    };
+    const dest = snap
+      ? snapPoint(
+          target,
+          walls.filter((w) => w.id !== wall.id),
+          Math.min(30, 9 / scale),
+        )
+      : target;
+    const lines = shift(walls, wall, action.handle, dest[axis] - base[axis]);
+    if (finish) {
+      setMoving([]);
+      update(lines);
+    } else
+      setMoving(
+        lines.filter((l, i) => l.a !== walls[i].a || l.b !== walls[i].b),
+      );
+  }
+  const shortcut = useEffectEvent((e: KeyboardEvent) => {
+    if (e.code === 'Escape') {
+      choose(null);
+      return;
+    }
+    if (
+      e.target instanceof HTMLElement &&
+      e.target.closest('input,select,textarea,dialog')
+    )
+      return;
+    if (e.code === 'Delete' || e.code === 'Backspace') {
+      if (wall) {
+        e.preventDefault();
+        remove();
+      }
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && ['KeyZ', 'KeyY'].includes(e.code)) {
+      e.preventDefault();
+      travel(e.code === 'KeyY' || e.shiftKey ? 'redo' : 'undo');
+    }
+  });
+  const simple =
+    walls.length === 4 &&
+    walls.every((w) => w.id.startsWith('wall-')) &&
+    project.objects.some(
+      (o) => o.kind === 'node' && o.id === 'corner-0' && o.x === 0 && o.y === 0,
+    );
   const step =
     10 * scale * Math.pow(10, Math.ceil(Math.log10(9 / (10 * scale))));
   useEffect(() => {
@@ -140,6 +318,7 @@ export default function Workspace({
     observer.observe(canvas);
     function wheel(e: WheelEvent) {
       e.preventDefault();
+      if (drag.current) return;
       const r = canvas.getBoundingClientRect();
       setCamera((c) =>
         zoomAt(
@@ -153,7 +332,7 @@ export default function Workspace({
       );
     }
     function key(e: KeyboardEvent) {
-      if (e.code === 'Escape') setSelected(false);
+      shortcut(e);
       if (
         e.code !== 'Space' ||
         (e.target instanceof HTMLElement &&
@@ -169,6 +348,8 @@ export default function Workspace({
     function reset() {
       setSpace(false);
       drag.current = null;
+      setMoving([]);
+      setStart(null);
     }
     canvas.addEventListener('wheel', wheel, { passive: false });
     window.addEventListener('keydown', key);
@@ -191,10 +372,10 @@ export default function Workspace({
         <aside className={s.tools}>
           <button
             className={s.control}
-            aria-pressed={select}
+            aria-pressed={select && !tool}
             onClick={() => {
-              setSelect(!select);
-              setSelected(false);
+              choose(null);
+              setSelect(tool ? true : !select);
             }}
           >
             <MousePointer2 size={17} />
@@ -202,8 +383,11 @@ export default function Workspace({
           </button>
           <button
             className={s.control}
-            aria-pressed={hand}
-            onClick={() => setHand(!hand)}
+            aria-pressed={hand && !tool}
+            onClick={() => {
+              if (tool) choose(null);
+              setHand(tool ? true : !hand);
+            }}
           >
             <Hand size={17} />
             Рука
@@ -225,23 +409,113 @@ export default function Workspace({
             <Magnet size={17} />
             Прив’язка
           </button>
-          {project.kind !== 'empty' && (
+
+          <button
+            className={s.control}
+            aria-pressed={tool === 'wall'}
+            onClick={() => choose(tool === 'wall' ? null : 'wall')}
+          >
+            <PencilRuler size={17} />
+            Стіна
+          </button>
+          <button
+            className={s.control}
+            aria-pressed={tool === 'room'}
+            onClick={() => choose(tool === 'room' ? null : 'room')}
+          >
+            <Square size={17} />
+            Кімната
+          </button>
+          <div className={s.actions}>
+            <button
+              className={s.control}
+              title="Скасувати (Ctrl+Z)"
+              aria-label="Скасувати"
+              disabled={!state.past.length}
+              onClick={() => travel('undo')}
+            >
+              <Undo2 size={17} />
+            </button>
+            <button
+              className={s.control}
+              title="Повторити (Ctrl+Y)"
+              aria-label="Повторити"
+              disabled={!state.future.length}
+              onClick={() => travel('redo')}
+            >
+              <Redo2 size={17} />
+            </button>
+            {item && (
+              <button
+                className={s.control}
+                title={item.locked ? 'Розблокувати' : 'Заблокувати'}
+                aria-label={item.locked ? 'Розблокувати' : 'Заблокувати'}
+                onClick={() =>
+                  commit([{ type: 'lock', id: item.id, locked: !item.locked }])
+                }
+              >
+                {item.locked ? <Lock size={17} /> : <Unlock size={17} />}
+              </button>
+            )}
+            {wall && (
+              <button
+                className={s.control}
+                title="Видалити стіну"
+                aria-label="Видалити стіну"
+                disabled={item?.locked}
+                onClick={remove}
+              >
+                <Trash2 size={17} />
+              </button>
+            )}
+          </div>
+          {error && <span role="alert">{error}</span>}
+          {tool && (
+            <div className={s.dimensions}>
+              <WallOptions value={style} onChange={setStyle} />
+              <span>
+                {tool === 'room'
+                  ? 'Потягніть від кута до кута.'
+                  : 'Клацайте по кутах плану.'}{' '}
+                Esc — завершити.
+              </span>
+            </div>
+          )}
+          {item?.locked ? (
+            <span>Об’єкт заблоковано</span>
+          ) : wall ? (
+            <WallInspector
+              key={state.revision + wall.id}
+              line={wall}
+              apply={edit}
+            />
+          ) : item?.kind === 'room' ? (
+            <RoomInspector
+              key={item.id}
+              room={item}
+              apply={(object) => commit([{ type: 'replace', object }])}
+            />
+          ) : !tool && (project.site || simple) ? (
             <Dimensions
+              key={state.revision}
               project={project}
               onResize={(p) => {
-                onResize(p);
-                setCamera(defaultCamera);
+                if (resize(p)) {
+                  setFrame(frameOf(p));
+                  setCamera(defaultCamera);
+                }
               }}
             />
-          )}
+          ) : null}
         </aside>
         <svg
           ref={svg}
           className={s.canvas}
           role="img"
           aria-label={project.name}
-          data-pan={space || hand}
-          data-select={select && !space}
+          data-pan={space || (!tool && hand)}
+          data-select={!tool && select && !space}
+          data-draw={!!tool && !space}
           data-dot={dotMode && !!pointer}
           tabIndex={0}
           onPointerEnter={(event) => {
@@ -252,62 +526,23 @@ export default function Workspace({
             )
               event.currentTarget.focus();
           }}
-          onPointerDown={(e) => {
-            if (drag.current || !e.isPrimary || e.button > 1) return;
-            const pan =
-              e.button === 1 || space || hand || e.pointerType === 'touch';
-            const pick = e.button === 0 && select && !space;
-            if (!pan && !pick) return;
-            e.currentTarget.focus();
-            e.preventDefault();
-            e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current = {
-              id: e.pointerId,
-              start: { x: e.clientX, y: e.clientY },
-              camera,
-              pan,
-              pick,
-              hit:
-                e.target instanceof Element &&
-                e.target.hasAttribute('data-contour'),
-              moved: false,
-            };
-          }}
+
+          onPointerDown={begin}
           onPointerUp={(e) => {
             const action = drag.current;
-            if (!action || action.id !== e.pointerId) return;
-            if (
-              action.pick &&
-              !action.moved &&
-              Math.hypot(
-                e.clientX - action.start.x,
-                e.clientY - action.start.y,
-              ) < 4
-            ) {
-              setSelected(action.hit);
-            }
+            if (action?.id !== e.pointerId) return;
             drag.current = null;
+            motion(action, local(e), true);
+            if (e.pointerType === 'touch') setPointer(null);
           }}
           onLostPointerCapture={(e) => {
-            if (drag.current?.id === e.pointerId) drag.current = null;
+            if (drag.current?.id === e.pointerId) cancel();
           }}
           onPointerLeave={() => setPointer(null)}
           onPointerMove={(e) => {
             trackPointer(e);
             const action = drag.current;
-            if (action) {
-              if (action.id !== e.pointerId) return;
-              const dx = e.clientX - action.start.x,
-                dy = e.clientY - action.start.y;
-              if (!action.moved && Math.hypot(dx, dy) < 4) return;
-              action.moved = true;
-              if (!action.pan) return;
-              setCamera({
-                ...camera,
-                x: action.camera.x + dx,
-                y: action.camera.y + dy,
-              });
-            }
+            if (action?.id === e.pointerId) motion(action, local(e), false);
           }}
         >
           <defs>
@@ -328,60 +563,53 @@ export default function Workspace({
           </defs>
           {grid && <rect width="100%" height="100%" fill="url(#grid)" />}
           <g transform={'translate(' + origin.x + ' ' + origin.y + ')'}>
-            {width > 0 ? (
-              <>
+            {project.site ? (
+              <g>
                 <rect
-                  data-contour=""
-                  data-selected={selected}
-                  width={w}
-                  height={h}
+                  width={project.site.width * scale}
+                  height={project.site.depth * scale}
                   fill="var(--ink)"
                   fillOpacity=".045"
                   stroke="currentColor"
-                  strokeDasharray={project.site ? '7 5' : undefined}
-                  strokeWidth={project.site ? 1.5 : 4}
+                  strokeDasharray="7 5"
                 />
-                {selected &&
-                  [
-                    [0, 0],
-                    [w, 0],
-                    [w, h],
-                    [0, h],
-                  ].map(([x, y]) => (
-                    <rect
-                      key={x + '-' + y}
-                      x={x - 4}
-                      y={y - 4}
-                      width={8}
-                      height={8}
-                      fill="var(--panel)"
-                      stroke="currentColor"
-                      pointerEvents="none"
-                    />
-                  ))}
-                <text x={w / 2} y={-12}>
-                  {formatNumber(width / 100)} м
+                <text x={(project.site.width * scale) / 2} y={-12}>
+                  {formatNumber(project.site.width / 100)} м
                 </text>
-                <text transform={'translate(-12 ' + h / 2 + ') rotate(-90)'}>
-                  {formatNumber(depth / 100)} м
+                <text
+                  transform={
+                    'translate(-12 ' +
+                    (project.site.depth * scale) / 2 +
+                    ') rotate(-90)'
+                  }
+                >
+                  {formatNumber(project.site.depth / 100)} м
                 </text>
-                <text x={w / 2} y={h / 2} dy="0.4em">
-                  {formatNumber((width * depth) / 10000)} м²
-                </text>
-              </>
+                {!walls.length && (
+                  <text
+                    x={(project.site.width * scale) / 2}
+                    y={(project.site.depth * scale) / 2}
+                  >
+                    {formatNumber(
+                      (project.site.width * project.site.depth) / 10000,
+                    )}{' '}
+                    м²
+                  </text>
+                )}
+              </g>
             ) : (
-              <path stroke="currentColor" d="M-8 0H8M0 -8V8" />
+              !walls.length && <path stroke="currentColor" d="M-8 0H8M0 -8V8" />
             )}
-            {point && snap && select && !hand && !space && (
-              <circle
-                pointerEvents="none"
-                cx={point.x * scale}
-                cy={point.y * scale}
-                r={3}
-                fill="var(--panel)"
-                stroke="currentColor"
-              />
-            )}
+            <PlanDrawing
+              walls={walls}
+              rooms={rooms}
+              selected={selected}
+              scale={scale}
+              preview={preview}
+              guide={
+                !space && (tool || (snap && select && !hand)) ? guide : null
+              }
+            />
           </g>
           {dotMode && pointer && (
             <circle
@@ -418,7 +646,10 @@ export default function Workspace({
             className={s.control}
             aria-label="Вписати"
             title="Вписати"
-            onClick={() => setCamera(defaultCamera)}
+            onClick={() => {
+              setFrame(frameOf(project));
+              setCamera(defaultCamera);
+            }}
           >
             <Scan size={17} />
           </button>

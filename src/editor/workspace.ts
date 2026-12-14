@@ -58,12 +58,26 @@ export function startProject(
     id: 'wall-' + i,
     startId: node.id,
     endId: nodes[(i + 1) % 4].id,
-    thickness: 15,
+    thickness: 20,
     loadBearing: true,
     floorId,
     locked: false,
   }));
-  return { ...project, objects: [...nodes, ...walls] };
+  return {
+    ...project,
+    objects: [
+      ...nodes,
+      ...walls,
+      {
+        kind: 'room',
+        id: 'room-1',
+        floorId,
+        usage: 'other',
+        locked: false,
+        wallIds: walls.map((w) => w.id),
+      },
+    ],
+  };
 }
 export type Camera = { x: number; y: number; zoom: number };
 export const defaultCamera: Camera = { x: 0, y: 0, zoom: 1 };

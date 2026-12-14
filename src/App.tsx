@@ -80,7 +80,7 @@ export default function App() {
         </div>
       </header>
       {project ? (
-        <Workspace project={project} onResize={setProject} />
+        <Workspace project={project} />
       ) : (
         <main className={s.landing}>
           <ProjectStart

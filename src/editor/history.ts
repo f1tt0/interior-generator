@@ -11,6 +11,7 @@ export type EditorState = Readonly<{
 }>;
 
 export type EditorCommand =
+  | { type: 'resize'; site: NonNullable<Project['site']> }
   | { type: 'undo' | 'redo' }
   | { type: 'commit'; changes: readonly Change[]; revision?: number };
 
@@ -91,10 +92,25 @@ export function editorReducer(
 ): EditorState {
   const { project, past, future } = state;
   const revision = state.revision + 1;
-  if (action.type === 'commit') {
-    if (action.revision !== undefined && action.revision !== state.revision)
+  if (action.type === 'commit' || action.type === 'resize') {
+    if (
+      action.type === 'resize' &&
+      (!project.site ||
+        !Object.values(action.site).every(
+          (v) => Number.isSafeInteger(v) && v > 0,
+        ))
+    )
       return state;
-    const next = apply(project, action.changes);
+    if (
+      action.type === 'commit' &&
+      action.revision !== undefined &&
+      action.revision !== state.revision
+    )
+      return state;
+    const next =
+      action.type === 'resize'
+        ? { ...project, site: { ...action.site } }
+        : apply(project, action.changes);
     return next
       ? {
           project: next,
