@@ -1,3 +1,14 @@
+export type {
+  Change,
+  Floor,
+  GenerationRequest,
+  LayoutProposal,
+  PlanObject,
+  Point,
+  Project,
+} from './editor/model';
+export type { EditorCommand, EditorState } from './editor/history';
+
 export type RoomType = 'living' | 'kitchen' | 'bedroom';
 export type ZoneType =
   'rest' | 'dining' | 'cooking' | 'sleep' | 'work' | 'storage';
