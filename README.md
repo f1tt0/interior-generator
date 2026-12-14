@@ -6,6 +6,8 @@ Interior Generator - проєкт браузерного редактора дв
 
 Сайт: https://f1tt0.github.io/interior-generator/
 
+Вимоги до MVP: [docs/PRD.md](docs/PRD.md)
+
 ## Технології
 
 - **Інтерфейс** — React і TypeScript зі збіркою через Vite. Стартова сторінка містить статичний SVG-ескіз. Sass компілює глобальні стилі з `src/styles/global.scss` і локальні стилі компонентів із файлів `*.module.scss`.
