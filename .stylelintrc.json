@@ -1,4 +1,16 @@
 {
   "extends": "stylelint-config-standard-scss",
-  "ignoreFiles": ["**/dist/**", "**/coverage/**", "**/node_modules/**"]
+  "ignoreFiles": ["**/dist/**", "**/coverage/**", "**/node_modules/**"],
+  "rules": {
+    "selector-class-pattern": [
+      "^[a-z][a-zA-Z0-9]*$",
+      {
+        "message": "Класи в SCSS Modules пишемо в camelCase, наприклад .roomForm"
+      }
+    ],
+    "selector-pseudo-class-no-unknown": [
+      true,
+      { "ignorePseudoClasses": ["global", "local"] }
+    ]
+  }
 }
