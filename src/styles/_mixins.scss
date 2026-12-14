@@ -1,0 +1,7 @@
+// Стилі для екранів, не ширших за брейкпоінт:
+// @include up-to($breakpoint-tablet) { ... }
+@mixin up-to($breakpoint) {
+  @media (width <= $breakpoint) {
+    @content;
+  }
+}
