@@ -12,3 +12,9 @@ body {
   background: $color-background;
   font-family: $font-family;
 }
+
+button,
+input,
+select {
+  font: inherit;
+}
