@@ -336,6 +336,21 @@
     "rotations": [0, 90, 180, 270]
   },
   {
+    "id": "sofa-sectional",
+    "name": "Кутовий диван",
+    "category": "sofas",
+    "icon": "sectional",
+    "width": 300,
+    "depth": 220,
+    "sectionDepth": 90,
+    "clearance": 60,
+    "rooms": ["living"],
+    "zones": ["rest"],
+    "placement": "corner",
+    "tier": "basic",
+    "rotations": [0, 90, 180, 270]
+  },
+  {
     "id": "pouf",
     "name": "Пуф",
     "category": "sofas",

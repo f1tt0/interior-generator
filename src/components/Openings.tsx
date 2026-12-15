@@ -58,9 +58,7 @@ export function OpeningSymbol({
       fill="none"
       strokeWidth={(active ? 2.4 : 1.5) / scale}
     >
-      <title>
-        {openingNames[type]} · {width} см
-      </title>
+      <title>{`${openingNames[type]} · ${width} см`}</title>
       <path
         d={bar(0)}
         stroke={type === 'window' ? '#a3defe' : 'var(--field)'}

@@ -1,9 +1,10 @@
 import { containsZone, roomFor, simplePolygon } from './zones';
 import { conflict, type Opening } from './openings';
+import { sceneFor } from './scene';
 import { useMemo, useState } from 'react';
 import type { Project, Change } from './model';
 import { createEditor, editorReducer } from './history';
-import { placementError, type Furniture, type Scene } from './furniture';
+import { placementError, type Furniture } from './furniture';
 import { checkAccess, connected, frontWarning } from './access';
 import { regions } from './rooms';
 import type { Segment } from './rooms';
@@ -15,20 +16,6 @@ import {
   shift,
   type WallStyle,
 } from './walls';
-
-function sceneFor(project: Project): Scene {
-  const walls = segments(project);
-  const floor = project.objects.filter(
-    (o) => 'floorId' in o && o.floorId === project.floors[0].id,
-  );
-  return {
-    walls,
-    openings: floor.filter((o) => o.kind === 'opening'),
-    items: floor.filter((o) => o.kind === 'furniture'),
-    site: project.site,
-    faces: regions(walls),
-  };
-}
 
 export function usePlan(initial: Project) {
   const [state, setState] = useState(() => createEditor(initial));
@@ -53,7 +40,13 @@ export function usePlan(initial: Project) {
       return false;
     }
     const old = items.find((o) => o.id === f.id);
-    if (old && old.x === f.x && old.y === f.y && old.rotation === f.rotation)
+    if (
+      old &&
+      old.x === f.x &&
+      old.y === f.y &&
+      old.rotation === f.rotation &&
+      old.mirrored === f.mirrored
+    )
       return true;
     const object = f.id
       ? f

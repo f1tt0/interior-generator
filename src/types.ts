@@ -31,6 +31,7 @@ export interface FurnitureItem {
   placement: Placement;
   required?: boolean;
   priority?: number;
+  sectionDepth?: number;
   clearance: number;
   maxCount?: number;
   price?: number;

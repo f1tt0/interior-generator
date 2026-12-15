@@ -14,8 +14,9 @@ export const categories = {
 };
 export type Product = FurnitureItem & { category: keyof typeof categories };
 export const catalog = data as Product[];
-export const product = (f: Furniture) =>
-  catalog.find((p) => p.id === f.catalogId);
+const byId = new Map(catalog.map((p) => [p.id, p]));
+export const product = (f: Pick<Furniture, 'catalogId'>) =>
+  byId.get(f.catalogId);
 export function createFurniture(
   p: Product,
   floorId: string,

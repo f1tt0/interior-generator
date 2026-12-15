@@ -95,11 +95,20 @@ function clip(
   });
   return result;
 }
+export function clippedArea(
+  points: readonly Point[],
+  x: number,
+  y: number,
+  width: number,
+  depth: number,
+) {
+  const strip = clip(clip(points, 'x', x, 1), 'x', x + width, -1);
+  return area(clip(clip(strip, 'y', y, 1), 'y', y + depth, -1));
+}
 export function containsZone(face: Region, p: readonly Point[]) {
   const total = area(p);
   const covered = face.cells.reduce((sum, c) => {
-    const strip = clip(clip(p, 'x', c.x, 1), 'x', c.x + c.w, -1);
-    return sum + area(clip(clip(strip, 'y', c.y, 1), 'y', c.y + c.h, -1));
+    return sum + clippedArea(p, c.x, c.y, c.w, c.h);
   }, 0);
   return total > 0 && Math.abs(total - covered) < 1e-5;
 }

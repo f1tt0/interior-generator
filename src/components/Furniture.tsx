@@ -1,9 +1,12 @@
 import { FurnitureDrawing } from './FurnitureDrawing';
 import { blockedFront } from '../editor/access';
-import { RotateCw, LockKeyhole } from 'lucide-react';
+import { RotateCw, LockKeyhole, FlipHorizontal2 } from 'lucide-react';
 import { product } from '../editor/catalog';
 import {
   placementError,
+  accessFaces,
+  front,
+  corners,
   type Furniture,
   type Scene,
 } from '../editor/furniture';
@@ -12,9 +15,11 @@ import s from '../App.module.scss';
 export function FurnitureControls({
   item,
   turn,
+  mirror,
 }: {
   item: Furniture;
   turn: () => void;
+  mirror: () => void;
 }) {
   const p = product(item);
   return (
@@ -26,6 +31,17 @@ export function FurnitureControls({
         <RotateCw size={16} />
         Повернути <kbd>R</kbd>
       </button>
+      {p?.sectionDepth && (
+        <button
+          className={s.control}
+          onClick={mirror}
+          aria-pressed={!!item.mirrored}
+          title="Змінити бік секції"
+        >
+          <FlipHorizontal2 size={16} />
+          Віддзеркалити
+        </button>
+      )}
       <span>
         Пунктир — місце для доступу{p ? ' (' + p.clearance + ' см)' : ''}.
       </span>
@@ -50,6 +66,11 @@ function SymbolItem({
   const entry = product(f);
   const accent = invalid ? '#cd3d34' : 'var(--highlight)';
   const band = blocked && !invalid ? '#d28339' : accent;
+  const local = { ...f, x: 0, y: 0, rotation: 0 };
+  const points = (r: Parameters<typeof corners>[0]) =>
+    corners(r)
+      .map((p) => p.x + ',' + p.y)
+      .join(' ');
   const w = f.width,
     d = f.depth;
   return (
@@ -70,25 +91,24 @@ function SymbolItem({
       pointerEvents={preview ? 'none' : undefined}
       opacity={preview ? 0.82 : 1}
     >
-      <title>
-        {entry?.name} · {w} × {d} см
-      </title>
-      {active && entry && (
-        <rect
-          x={-w / 2}
-          data-access=""
-          y={d / 2}
-          width={w}
-          height={entry.clearance}
-          stroke={band}
-          strokeWidth={1.4 / scale}
-          strokeDasharray={5 / scale + ' ' + 4 / scale}
-          fill={band}
-          fillOpacity=".065"
-          pointerEvents="none"
-        />
-      )}
+      <title>{`${entry?.name ?? 'Меблі'} · ${w} × ${d} см`}</title>
+      {active &&
+        entry &&
+        accessFaces(local).map((face, i) => (
+          <polygon
+            key={i}
+            data-access=""
+            points={points(front(face, entry.clearance))}
+            stroke={band}
+            strokeWidth={1.4 / scale}
+            strokeDasharray={5 / scale + ' ' + 4 / scale}
+            fill={band}
+            fillOpacity=".065"
+            pointerEvents="none"
+          />
+        ))}
       <g
+        transform={f.mirrored ? 'scale(-1 1)' : undefined}
         stroke={
           f.color &&
           ['#222329', '#535966', '#41659e', '#833d51', '#79513e'].includes(
@@ -105,12 +125,9 @@ function SymbolItem({
           <rect x={-w / 2} y={-d / 2} width={w} height={d} fill="#eee" />
         )}
       </g>
-      <rect
+      <polygon
         data-contour=""
-        x={-w / 2}
-        y={-d / 2}
-        width={w}
-        height={d}
+        points={points(local)}
         fill={invalid ? accent : 'transparent'}
         fillOpacity=".17"
         stroke={active ? accent : 'none'}
@@ -120,7 +137,9 @@ function SymbolItem({
         <LockKeyhole
           data-lock=""
           x={-8 / scale}
-          y={-8 / scale}
+          y={
+            (entry?.sectionDepth ? (entry.sectionDepth - d) / 2 : 0) - 8 / scale
+          }
           width={16 / scale}
           height={16 / scale}
           stroke="#263245"

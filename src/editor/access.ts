@@ -1,5 +1,7 @@
 import {
   corners,
+  accessFaces,
+  footprint,
   front,
   localPoint,
   overlaps,
@@ -57,13 +59,15 @@ export function blockedFront(
 ) {
   const entry = product(f);
   if (!entry?.clearance) return false;
-  const space = front(accessSide(f, items), entry.clearance);
-  return (
-    items.some(
-      (other) =>
-        other.id !== f.id && overlaps(space, other) && !companion(f, other),
-    ) || walls.some((w) => overlaps(space, wallBox(w)))
-  );
+  return accessFaces(accessSide(f, items)).some((face) => {
+    const space = front(face, entry.clearance);
+    return (
+      items.some(
+        (other) =>
+          other.id !== f.id && overlaps(space, other) && !companion(f, other),
+      ) || walls.some((w) => overlaps(space, wallBox(w)))
+    );
+  });
 }
 export function frontWarning(items: Furniture[], walls: Segment[]) {
   for (const f of items) {
@@ -107,7 +111,7 @@ export function checkAccess(
   const radius = width / 2;
   // Для меблів під довільним кутом перевіряємо всю смугу руху між вузлами.
   const angled: Rect[] = [];
-  for (const f of items) {
+  for (const f of items.flatMap(footprint)) {
     if (f.rotation % 90 !== 0) {
       angled.push(f);
       continue;
@@ -123,8 +127,10 @@ export function checkAccess(
           overlaps(front(f, product(f)!.clearance), other),
       ),
   );
-  const approach = destinations.map((item) => {
-    const f = accessSide(item, items);
+  const approaches = destinations.flatMap((item) =>
+    accessFaces(accessSide(item, items)).map((face) => ({ item, face })),
+  );
+  const approach = approaches.map(({ face: f }) => {
     const r = (f.rotation * Math.PI) / 180;
     const distance =
       f.rotation % 90 === 0
@@ -224,7 +230,7 @@ export function checkAccess(
   if (inaccessible >= 0)
     return (
       'Немає проходу до меблів: ' +
-      (product(destinations[inaccessible])?.name ?? 'предмет') +
+      (product(approaches[inaccessible].item)?.name ?? 'предмет') +
       '.'
     );
   return frontWarning(items, walls) || connected;
