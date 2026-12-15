@@ -1,3 +1,4 @@
+import { conflict } from './openings';
 import type { Point, Project } from './model';
 
 function positive(value: number) {
@@ -10,6 +11,7 @@ function validPoint({ x, y }: Point) {
 
 // Перевіряємо кінцевий стан операції: порядок додавання пов’язаних об’єктів неважливий.
 export function validPlan({ floors, objects }: Project): boolean {
+  const openings = objects.filter((o) => o.kind === 'opening');
   const levels = new Set(floors.map((f) => f.id));
   const index = new Map(objects.map((item) => [item.id, item]));
   if (
@@ -62,10 +64,7 @@ export function validPlan({ floors, objects }: Project): boolean {
         return (
           a?.kind === 'node' &&
           b?.kind === 'node' &&
-          positive(item.width) &&
-          Number.isSafeInteger(item.offset) &&
-          item.offset >= 0 &&
-          item.offset + item.width <= Math.hypot(a.x - b.x, a.y - b.y)
+          !conflict(item, openings, Math.hypot(a.x - b.x, a.y - b.y))
         );
       }
       case 'room':

@@ -21,6 +21,8 @@ type Geometry =
       offset: number;
       width: number;
       type: 'door' | 'window' | 'passage';
+      hinge?: 'start' | 'end';
+      side?: 1 | -1;
     })
   | (OnFloor & {
       kind: 'room';

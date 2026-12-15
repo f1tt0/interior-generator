@@ -1,0 +1,221 @@
+import { useState } from 'react';
+import {
+  at,
+  swing,
+  openingNames,
+  type Opening,
+  type OpeningType,
+} from '../editor/openings';
+import type { Segment } from '../editor/rooms';
+import { checkAccess } from '../editor/access';
+import s from '../App.module.scss';
+
+export function OpeningSymbol({
+  wall,
+  value,
+  scale,
+  active,
+  preview = false,
+  invalid = false,
+}: {
+  wall: Segment;
+  value: Opening;
+  scale: number;
+  active: boolean;
+  preview?: boolean;
+  invalid?: boolean;
+}) {
+  const { offset, width, type } = value;
+  const { pivot, closed, open, sweep } = swing(wall, value);
+  const coords = (d: number, n = 0) => {
+    const p = at(wall, d, n);
+    return p.x + ' ' + p.y;
+  };
+  const r = wall.thickness / 2;
+  const edge = (d: number) => 'M' + coords(d, -r) + 'L' + coords(d, r);
+  const bar = (n: number) =>
+    'M' + coords(offset, n) + 'L' + coords(offset + width, n);
+  return (
+    <g
+      data-id={value.id}
+      data-opening={type}
+      transform={'scale(' + scale + ')'}
+      pointerEvents={preview ? 'none' : undefined}
+      opacity={preview ? 0.72 : 1}
+      stroke={
+        invalid ? '#df5146' : active ? 'var(--highlight)' : 'currentColor'
+      }
+      fill="none"
+      strokeWidth={(active ? 2.4 : 1.5) / scale}
+    >
+      <title>
+        {openingNames[type]} · {width} см
+      </title>
+      <path
+        d={bar(0)}
+        stroke="var(--field)"
+        strokeWidth={Math.max(wall.thickness, 2 / scale) + 1 / scale}
+      />
+      <path d={edge(offset) + edge(offset + width)} />
+      {type === 'window' && (
+        <path d={bar(-r * 0.55) + bar(0) + bar(r * 0.55)} />
+      )}
+      {type === 'passage' && <path d={bar(0)} strokeDasharray={4 / scale} />}
+      {type === 'door' && (
+        <g
+          stroke={invalid ? '#df5146' : active ? '#196ecf' : '#354250'}
+          className={s.leaf}
+        >
+          <path
+            d={'M' + pivot.x + ' ' + pivot.y + 'L' + open.x + ' ' + open.y}
+            strokeWidth={3 / scale}
+          />
+          <path
+            d={
+              'M' +
+              closed.x +
+              ' ' +
+              closed.y +
+              'A' +
+              width +
+              ' ' +
+              width +
+              ' 0 0 ' +
+              sweep +
+              ' ' +
+              open.x +
+              ' ' +
+              open.y
+            }
+            strokeDasharray={4 / scale}
+          />
+        </g>
+      )}
+      <path
+        data-contour=""
+        d={bar(0)}
+        stroke="transparent"
+        strokeWidth={Math.max(14 / scale, wall.thickness)}
+      />
+    </g>
+  );
+}
+
+export function OpeningInspector({
+  value,
+  save,
+}: {
+  value: Opening;
+  save: (o: Opening) => void;
+}) {
+  const [type, setType] = useState(value.type);
+  return (
+    <form
+      className={s.dimensions}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        save({
+          ...value,
+          type,
+          width: Number(data.get('width')),
+          offset: Number(data.get('offset')),
+          hinge: data.get('hinge') === 'end' ? 'end' : 'start',
+          side: data.get('side') === '-1' ? -1 : 1,
+        });
+      }}
+    >
+      <label>
+        Тип отвору
+        <select
+          value={type}
+          onChange={(e) => setType(e.target.value as OpeningType)}
+        >
+          {Object.entries(openingNames).map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Ширина, см
+        <input
+          name="width"
+          type="number"
+          required
+          min={1}
+          defaultValue={value.width}
+        />
+      </label>
+      <label>
+        Відступ від початку, см
+        <input
+          name="offset"
+          type="number"
+          required
+          min={0}
+          defaultValue={value.offset}
+        />
+      </label>
+      {type === 'door' && (
+        <>
+          <label>
+            Петлі
+            <select name="hinge" defaultValue={value.hinge ?? 'start'}>
+              <option value="start">На початку</option>
+              <option value="end">У кінці</option>
+            </select>
+          </label>
+          <label>
+            Відкривання
+            <select name="side" defaultValue={value.side ?? 1}>
+              <option value="1">Праворуч від осі</option>
+              <option value="-1">Ліворуч від осі</option>
+            </select>
+          </label>
+        </>
+      )}
+      <button className={s.control}>Застосувати</button>
+    </form>
+  );
+}
+
+export function AccessPanel({
+  walls,
+  openings,
+}: {
+  walls: Segment[];
+  openings: Opening[];
+}) {
+  const [message, setMessage] = useState('');
+  return (
+    <form
+      className={s.dimensions}
+      onSubmit={(e) => {
+        e.preventDefault();
+        setMessage(
+          checkAccess(
+            walls,
+            openings,
+            Number(new FormData(e.currentTarget).get('clearance')),
+          ),
+        );
+      }}
+    >
+      <label>
+        Ширина проходу, см
+        <input
+          type="number"
+          name="clearance"
+          min={1}
+          required
+          defaultValue={80}
+          onChange={() => setMessage('')}
+        />
+      </label>
+      <button className={s.control}>Перевірити прохід</button>
+      {message && <span role="status">{message}</span>}
+    </form>
+  );
+}

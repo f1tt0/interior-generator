@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   Hand,
+  Route,
   Undo2,
   Redo2,
   PencilRuler,
@@ -29,10 +30,22 @@ import {
   shift,
   partition,
   horizontal,
+  lengthOf,
   snapPoint,
   frameOf,
 } from '../editor/walls';
 import type { Segment } from '../editor/rooms';
+
+import { AccessPanel, OpeningInspector, OpeningSymbol } from './Openings';
+import {
+  along,
+  conflict,
+  locate,
+  openingNames,
+  widths,
+  type Opening,
+  type OpeningType,
+} from '../editor/openings';
 
 function Dimensions({
   project,
@@ -104,7 +117,7 @@ function Dimensions({
   );
 }
 
-type Tool = 'wall' | 'room' | null;
+type Tool = OpeningType | 'wall' | 'room' | null;
 type Gesture = {
   id: number;
   start: Point;
@@ -121,6 +134,8 @@ export default function Workspace({ project: initial }: { project: Project }) {
     state,
     walls,
     rooms,
+    openings,
+    saveOpening,
     wall,
     item,
     selected,
@@ -134,8 +149,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
     remove,
     history,
   } = usePlan(initial);
-  const [frame, setFrame] = useState(() => frameOf(initial));
   const [tool, setTool] = useState<Tool>(null);
+  const [sizes, setSizes] = useState(widths);
+  const [access, setAccess] = useState(false);
+  const [sliding, setSliding] = useState<Opening | null>(null);
+  const opening = item?.kind === 'opening' ? item : null;
+  const openingTool = tool && tool !== 'wall' && tool !== 'room' ? tool : null;
+  const [frame, setFrame] = useState(() => frameOf(initial));
   const [style, setStyle] = useState(partition);
   const [start, setStart] = useState<Point | null>(null);
   const [moving, setMoving] = useState<Segment[]>([]);
@@ -164,6 +184,27 @@ export default function Workspace({ project: initial }: { project: Project }) {
     const raw = toPlan(p, origin, scale, snap);
     return snap ? snapPoint(raw, walls, Math.min(30, 10 / scale)) : raw;
   }
+  function propose(pos: Point) {
+    if (!openingTool) return null;
+    const raw = toPlan(pos, origin, scale, false);
+    const host = locate(walls, raw, 8 / scale);
+    if (!host) return null;
+    const width = sizes[openingTool];
+    const step = snap ? 10 : 1;
+    const offset = Math.round((along(host, raw) - width / 2) / step) * step;
+    return {
+      id: '',
+      kind: 'opening' as const,
+      locked: false,
+      type: openingTool,
+      width,
+      offset,
+      wallId: host.id,
+      floorId: project.floors[0].id,
+    };
+  }
+  const candidate = sliding ?? (pointer && !space ? propose(pointer) : null);
+  const host = walls.find((w) => w.id === candidate?.wallId);
   const point = pointer && planPoint(pointer);
   const guide = tool === 'wall' && start && point ? align(start, point) : point;
   const preview =
@@ -180,12 +221,14 @@ export default function Workspace({ project: initial }: { project: Project }) {
   function cancel() {
     drag.current = null;
     setMoving([]);
+    setSliding(null);
     setStart(null);
     setError('');
   }
   function choose(next: Tool) {
     cancel();
     setTool(next);
+    setAccess(false);
     setSelected(null);
   }
   function travel(type: 'undo' | 'redo') {
@@ -203,7 +246,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
       ? 'pan'
       : tool
         ? 'draw'
-        : pick && wall && hit === selected && !item?.locked
+        : pick && (wall || opening) && hit === selected && !item?.locked
           ? 'move'
           : hand || e.pointerType === 'touch'
             ? 'pan'
@@ -230,6 +273,15 @@ export default function Workspace({ project: initial }: { project: Project }) {
       dy = p.y - action.start.y;
     if (action.mode === 'draw') {
       if (!finish) return;
+      if (openingTool) {
+        const proposal = propose(p);
+        if (!proposal) setError('Клацніть на стіні.');
+        else if (saveOpening(proposal)) {
+          setTool(null);
+          setSelect(true);
+        }
+        return;
+      }
       const end = planPoint(p);
       if (!start) {
         setStart(end);
@@ -245,7 +297,11 @@ export default function Workspace({ project: initial }: { project: Project }) {
       return;
     }
     if (Math.hypot(dx, dy) < 4) {
-      if (finish && action.pick) setSelected(action.hit);
+      if (finish && action.pick) {
+        setSelected(action.hit);
+        setAccess(false);
+      }
+      setSliding(null);
       setMoving([]);
       return;
     }
@@ -255,6 +311,23 @@ export default function Workspace({ project: initial }: { project: Project }) {
         x: action.camera.x + dx,
         y: action.camera.y + dy,
       });
+    if (action.mode === 'move' && opening) {
+      const parent = walls.find((w) => w.id === opening.wallId)!;
+      const step = snap ? 10 : 1;
+      const shiftBy = along(parent, {
+        x: parent.a.x + dx / scale,
+        y: parent.a.y + dy / scale,
+      });
+      const moved = {
+        ...opening,
+        offset: opening.offset + Math.round(shiftBy / step) * step,
+      };
+      if (finish) {
+        setSliding(null);
+        saveOpening(moved);
+      } else setSliding(moved);
+      return;
+    }
     if (action.mode !== 'move' || !wall) return;
     const axis = horizontal(wall) === (action.handle === 'wall') ? 'y' : 'x';
     const base = action.handle === 'b' ? wall.b : wall.a;
@@ -291,7 +364,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     )
       return;
     if (e.code === 'Delete' || e.code === 'Backspace') {
-      if (wall) {
+      if (wall || opening) {
         e.preventDefault();
         remove();
       }
@@ -349,6 +422,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
       setSpace(false);
       drag.current = null;
       setMoving([]);
+      setSliding(null);
       setStart(null);
     }
     canvas.addEventListener('wheel', wheel, { passive: false });
@@ -426,6 +500,29 @@ export default function Workspace({ project: initial }: { project: Project }) {
             <Square size={17} />
             Кімната
           </button>
+          <div className={s.openingTools}>
+            {(['door', 'window', 'passage'] as const).map((kind) => (
+              <button
+                key={kind}
+                className={s.control}
+                aria-pressed={tool === kind}
+                onClick={() => choose(tool === kind ? null : kind)}
+              >
+                {openingNames[kind]}
+              </button>
+            ))}
+          </div>
+          <button
+            className={s.control}
+            aria-pressed={access}
+            onClick={() => {
+              choose(null);
+              setAccess(!access);
+            }}
+          >
+            <Route size={17} />
+            Проходи
+          </button>
           <div className={s.actions}>
             <button
               className={s.control}
@@ -457,11 +554,11 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 {item.locked ? <Lock size={17} /> : <Unlock size={17} />}
               </button>
             )}
-            {wall && (
+            {(wall || opening) && (
               <button
                 className={s.control}
-                title="Видалити стіну"
-                aria-label="Видалити стіну"
+                title={opening ? 'Видалити отвір' : 'Видалити стіну'}
+                aria-label={opening ? 'Видалити отвір' : 'Видалити стіну'}
                 disabled={item?.locked}
                 onClick={remove}
               >
@@ -470,19 +567,52 @@ export default function Workspace({ project: initial }: { project: Project }) {
             )}
           </div>
           {error && <span role="alert">{error}</span>}
-          {tool && (
+          {openingTool ? (
             <div className={s.dimensions}>
-              <WallOptions value={style} onChange={setStyle} />
-              <span>
-                {tool === 'room'
-                  ? 'Потягніть від кута до кута.'
-                  : 'Клацайте по кутах плану.'}{' '}
-                Esc — завершити.
-              </span>
+              <label>
+                Ширина, см
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={sizes[openingTool] || ''}
+                  onChange={(e) =>
+                    setSizes({
+                      ...sizes,
+                      [openingTool]: Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+              <span>Клацніть на стіні. Esc — вийти.</span>
             </div>
+          ) : (
+            tool && (
+              <div className={s.dimensions}>
+                <WallOptions value={style} onChange={setStyle} />
+                <span>
+                  {tool === 'room'
+                    ? 'Потягніть від кута до кута.'
+                    : 'Клацайте по кутах плану.'}{' '}
+                  Esc — завершити.
+                </span>
+              </div>
+            )
           )}
-          {item?.locked ? (
+          {access ? (
+            <AccessPanel
+              key={state.revision}
+              walls={walls}
+              openings={openings}
+            />
+          ) : item?.locked ? (
             <span>Об’єкт заблоковано</span>
+          ) : opening ? (
+            <OpeningInspector
+              key={opening.id + state.revision}
+              value={opening}
+              save={saveOpening}
+            />
           ) : wall ? (
             <WallInspector
               key={state.revision + wall.id}
@@ -607,9 +737,30 @@ export default function Workspace({ project: initial }: { project: Project }) {
               scale={scale}
               preview={preview}
               guide={
-                !space && (tool || (snap && select && !hand)) ? guide : null
+                !openingTool && !space && (tool || (snap && select && !hand))
+                  ? guide
+                  : null
               }
             />
+            {openings.map((o) => (
+              <OpeningSymbol
+                key={o.id}
+                value={o}
+                wall={walls.find((w) => w.id === o.wallId)!}
+                scale={scale}
+                active={o.id === selected}
+              />
+            ))}
+            {candidate && host && (
+              <OpeningSymbol
+                value={candidate}
+                wall={host}
+                scale={scale}
+                active
+                preview
+                invalid={!!conflict(candidate, openings, lengthOf(host))}
+              />
+            )}
           </g>
           {dotMode && pointer && (
             <circle
