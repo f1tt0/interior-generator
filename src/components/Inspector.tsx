@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { PlanObject } from '../types';
 import { bearing, partition, lengthOf, type WallStyle } from '../editor/walls';
 import type { Segment } from '../editor/rooms';
-import { formatNumber, parseNumber } from './RoomForm/roomDraft';
+import { formatNumber, parseNumber } from '../utils/numbers';
 import { usages } from '../editor/rooms';
 import s from '../App.module.scss';
 

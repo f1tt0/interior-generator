@@ -17,14 +17,6 @@ export type Tier = 'basic' | 'extra' | 'decor';
 export type Placement = 'wall' | 'corner' | 'center';
 export type Rotation = 0 | 90 | 180 | 270;
 
-/** Кімната: з форми в хук стану. Розміри в см. */
-export interface Room {
-  id: string; // 'room-1'
-  type: RoomType;
-  width: number; // см, по горизонталі плану (вісь X)
-  length: number; // см, по вертикалі плану (вісь Y)
-}
-
 /** Предмет каталогу: елемент масиву в src/data/furniture.json. */
 export interface FurnitureItem {
   id: string;
@@ -95,14 +87,4 @@ export interface Layout {
   items: PlacedItem[];
   skipped: string[];
   fits: boolean;
-}
-
-/** Збережений варіант квартири (блок 13). */
-export interface SavedVersion {
-  id: string;
-  name: string;
-  createdAt: string; // ISO-дата
-  rooms: Room[];
-  layouts: Record<string, Layout>;
-  styleId: StyleId;
 }
