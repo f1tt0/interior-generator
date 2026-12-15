@@ -6,6 +6,8 @@ Interior Generator - проєкт браузерного редактора дв
 
 Сайт: https://f1tt0.github.io/interior-generator/
 
+Вимоги до MVP: [docs/PRD.md](docs/PRD.md)
+
 ## Технології
 
 - **Інтерфейс** — React, TypeScript, SVG-полотно, SCSS Modules і Vite. Шрифти IBM Plex та піктограми Lucide входять до збірки.
