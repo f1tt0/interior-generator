@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { Point, Project } from '../types';
 import { defaultCamera, zoomAt, toPlan } from '../editor/workspace';
-import { parseNumber, formatNumber } from './RoomForm/roomDraft';
+import { parseNumber, formatNumber } from '../utils/numbers';
 import s from '../App.module.scss';
 
 import { PlanDrawing } from './PlanDrawing';

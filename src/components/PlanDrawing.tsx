@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { PlanObject, Point } from '../types';
 import { regions, usages, type Segment } from '../editor/rooms';
 import { lengthOf, horizontal } from '../editor/walls';
-import { formatNumber } from './RoomForm/roomDraft';
+import { formatNumber } from '../utils/numbers';
 import s from '../App.module.scss';
 
 type Room = Extract<PlanObject, { kind: 'room' }>;
