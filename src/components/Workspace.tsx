@@ -181,7 +181,13 @@ type Gesture = {
   pick: boolean;
 };
 
-export default function Workspace({ project: initial }: { project: Project }) {
+export default function Workspace({
+  project: initial,
+  onProject,
+}: {
+  project: Project;
+  onProject: (project: Project) => void;
+}) {
   const {
     project,
     state,
@@ -207,6 +213,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     remove,
     history,
   } = usePlan(initial);
+  useEffect(() => onProject(project), [onProject, project]);
   const [tool, setTool] = useState<Tool>(null);
   const generator = useGenerator(state, clearance);
   const generating = tool === 'generate';
@@ -714,6 +721,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
       );
     }
     function key(e: KeyboardEvent) {
+      if (e.target instanceof HTMLElement && e.target.closest('dialog')) return;
       shortcut(e);
       if (
         e.code !== 'Space' ||

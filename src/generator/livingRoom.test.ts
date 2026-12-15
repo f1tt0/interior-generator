@@ -1,3 +1,4 @@
+import { parseProject, serialize } from '../editor/persistence';
 import { relative, viewingAxis } from './positions';
 import { exclude, previewLayout } from './preview';
 import { it, expect } from 'vitest';
@@ -205,6 +206,12 @@ it('keeps the geometry across palettes and respects the exact storage footprint'
     ...req,
     palette: { mode: 'triad', hue: 30 },
   }).layouts[0];
+  const applied = editorReducer(createEditor(req.project), {
+    type: 'commit',
+    changes: colored.changes,
+  }).project;
+  expect(applied.objects.some((o) => o.kind === 'furniture')).toBe(true);
+  expect(parseProject(serialize(applied))).toEqual(applied);
   expect(colored.items.map((f) => ({ ...f, color: undefined }))).toEqual(
     plain.items,
   );
