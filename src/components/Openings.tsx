@@ -7,6 +7,7 @@ import {
   type OpeningType,
 } from '../editor/openings';
 import type { Segment } from '../editor/rooms';
+import type { Furniture } from '../editor/furniture';
 import { checkAccess } from '../editor/access';
 import s from '../App.module.scss';
 
@@ -184,9 +185,15 @@ export function OpeningInspector({
 export function AccessPanel({
   walls,
   openings,
+  items,
+  clearance,
+  setClearance,
 }: {
   walls: Segment[];
   openings: Opening[];
+  items: Furniture[];
+  clearance: number;
+  setClearance: (n: number) => void;
 }) {
   const [message, setMessage] = useState('');
   return (
@@ -194,13 +201,9 @@ export function AccessPanel({
       className={s.dimensions}
       onSubmit={(e) => {
         e.preventDefault();
-        setMessage(
-          checkAccess(
-            walls,
-            openings,
-            Number(new FormData(e.currentTarget).get('clearance')),
-          ),
-        );
+        const size = Number(new FormData(e.currentTarget).get('clearance'));
+        setClearance(size);
+        setMessage(checkAccess(walls, openings, size, items));
       }}
     >
       <label>
@@ -210,7 +213,7 @@ export function AccessPanel({
           name="clearance"
           min={1}
           required
-          defaultValue={80}
+          defaultValue={clearance}
           onChange={() => setMessage('')}
         />
       </label>

@@ -360,10 +360,51 @@
   .tools .actions {
     grid-column: 1/-1;
   }
+}
 
-  .tools > button:has(+ .actions) {
-    grid-column: 1/-1;
+.catalog {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    padding: 6px;
   }
+
+  svg {
+    width: 64px;
+    height: 34px;
+  }
+
+  small {
+    display: block;
+    font: 11px var(--mono);
+    opacity: 0.78;
+  }
+}
+
+.warning,
+.tools [role='alert'] {
+  font-size: 14px;
+  padding: 6px 8px;
+  background: var(--field);
+  border-left: 3px solid #d28339;
+}
+
+.tools [role='alert'] {
+  border-color: #cd3d34;
+}
+
+.dimensions kbd {
+  font: 12px var(--mono);
+  border: 1px solid var(--line);
+  padding: 0 4px;
 }
 
 .openingTools {
@@ -428,6 +469,22 @@
   .themes span,
   .header:has(.level) strong {
     display: none;
+  }
+
+  .catalog {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+
+    button {
+      flex-direction: column;
+      gap: 2px;
+      text-align: center;
+      padding: 2px;
+      font-size: 13px;
+    }
+
+    svg {
+      height: 22px;
+    }
   }
 
   .cards {

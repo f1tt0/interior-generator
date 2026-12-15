@@ -2,6 +2,9 @@ import { conflict, type Opening } from './openings';
 import { useMemo, useState } from 'react';
 import type { Project, Change } from './model';
 import { createEditor, editorReducer } from './history';
+import { placementError, type Furniture, type Scene } from './furniture';
+import { checkAccess, connected, frontWarning } from './access';
+import { regions } from './rooms';
 import type { Segment } from './rooms';
 import {
   segments,
@@ -12,19 +15,52 @@ import {
   type WallStyle,
 } from './walls';
 
+function sceneFor(project: Project): Scene {
+  const walls = segments(project);
+  const floor = project.objects.filter(
+    (o) => 'floorId' in o && o.floorId === project.floors[0].id,
+  );
+  return {
+    walls,
+    openings: floor.filter((o) => o.kind === 'opening'),
+    items: floor.filter((o) => o.kind === 'furniture'),
+    site: project.site,
+    faces: regions(walls),
+  };
+}
+
 export function usePlan(initial: Project) {
   const [state, setState] = useState(() => createEditor(initial));
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const project = state.project;
-  const walls = useMemo(() => segments(project), [project]);
-  const openings = useMemo(
-    () =>
-      project.objects
-        .filter((o) => o.kind === 'opening')
-        .filter((o) => o.floorId === project.floors[0].id),
-    [project],
-  );
+  const scene = useMemo(() => sceneFor(project), [project]);
+  const { walls, openings, items } = scene;
+  const [clearance, setClearance] = useState(80);
+  const warning = useMemo(() => {
+    if (!items.length) return '';
+    const reason = frontWarning(items, walls);
+    if (reason || !openings.some((o) => o.type !== 'window')) return reason;
+    const result = checkAccess(walls, openings, clearance, items);
+    return result === connected ? '' : result;
+  }, [clearance, items, walls, openings]);
+  function saveFurniture(f: Furniture) {
+    if (f.locked) return false;
+    const reason = placementError(f, scene);
+    if (reason) {
+      setError(reason);
+      return false;
+    }
+    const old = items.find((o) => o.id === f.id);
+    if (old && old.x === f.x && old.y === f.y && old.rotation === f.rotation)
+      return true;
+    const object = f.id
+      ? f
+      : { ...f, id: crypto.getRandomValues(new Uint32Array(3)).join('-') };
+    if (!commit([{ type: f.id ? 'replace' : 'add', object }])) return false;
+    setSelected(object.id);
+    return true;
+  }
   function saveOpening(o: Opening) {
     const host = walls.find((w) => w.id === o.wallId);
     if (!host) return false;
@@ -56,6 +92,22 @@ export function usePlan(initial: Project) {
     if (next === state) {
       setError(failure);
       return false;
+    }
+    if (
+      items.length &&
+      changes.some(
+        (c) =>
+          c.type !== 'lock' && ('id' in c || c.object.kind !== 'furniture'),
+      )
+    ) {
+      const result = sceneFor(next.project);
+      for (const f of result.items) {
+        const issue = placementError(f, result);
+        if (issue) {
+          setError(issue);
+          return false;
+        }
+      }
     }
     setState(next);
     setError('');
@@ -117,6 +169,10 @@ export function usePlan(initial: Project) {
       setError('Стіни виходять за межі ділянки.');
       return false;
     }
+    if (items.some((f) => placementError(f, { ...scene, site: p.site }))) {
+      setError('Меблі виходять за межі ділянки.');
+      return false;
+    }
     setState(editorReducer(state, { type: 'resize', site: p.site }));
     setError('');
     return true;
@@ -139,7 +195,10 @@ export function usePlan(initial: Project) {
     );
   }
   function remove() {
-    if (item?.kind === 'opening' && commit([{ type: 'remove', id: item.id }]))
+    if (
+      (item?.kind === 'opening' || item?.kind === 'furniture') &&
+      commit([{ type: 'remove', id: item.id }])
+    )
       setSelected(null);
     if (wall && update(walls.filter((w) => w.id !== wall.id)))
       setSelected(null);
@@ -156,6 +215,11 @@ export function usePlan(initial: Project) {
     rooms,
     openings,
     saveOpening,
+    scene,
+    saveFurniture,
+    clearance,
+    setClearance,
+    warning,
     item,
     wall,
     selected,
