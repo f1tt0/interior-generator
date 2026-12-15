@@ -24,6 +24,7 @@ type Geometry =
     })
   | (OnFloor & {
       kind: 'room';
+      name?: string;
       usage: RoomType | 'bathroom' | 'hall' | 'other';
       wallIds: readonly string[];
     })

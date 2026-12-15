@@ -1,0 +1,235 @@
+import type { Project, Point, PlanObject, Change } from './model';
+import { regions, type Segment } from './rooms';
+
+export type WallStyle = Pick<Segment, 'thickness' | 'loadBearing'>;
+export const partition: WallStyle = { thickness: 10, loadBearing: false };
+export const bearing: WallStyle = { thickness: 20, loadBearing: true };
+const uid = () => crypto.getRandomValues(new Uint32Array(3)).join('-');
+const key = (p: Point) => p.x + ',' + p.y;
+export const horizontal = (s: Segment) => s.a.y === s.b.y;
+export const lengthOf = (s: Segment) =>
+  Math.abs(s.a.x - s.b.x) + Math.abs(s.a.y - s.b.y);
+export function segments(project: Project): Segment[] {
+  const nodes = new Map(
+    project.objects.filter((o) => o.kind === 'node').map((n) => [n.id, n]),
+  );
+  return project.objects
+    .filter((o) => o.kind === 'wall')
+    .filter((o) => o.floorId === project.floors[0].id)
+    .map((w) => ({
+      id: w.id,
+      a: nodes.get(w.startId)!,
+      b: nodes.get(w.endId)!,
+      thickness: w.thickness,
+      loadBearing: w.loadBearing,
+    }));
+}
+export function draw(
+  a: Point,
+  b: Point,
+  style: WallStyle,
+  room: boolean,
+): Segment[] {
+  const points = room
+    ? [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }, a]
+    : [a, b];
+  return points
+    .slice(1)
+    .map((end, i) => ({ ...style, id: '', a: points[i], b: end }));
+}
+export function align(start: Point, end: Point): Point {
+  return Math.abs(start.x - end.x) >= Math.abs(start.y - end.y)
+    ? { x: end.x, y: start.y }
+    : { x: start.x, y: end.y };
+}
+export function snapPoint(
+  point: Point,
+  walls: Segment[],
+  tolerance: number,
+): Point {
+  let nearest = point,
+    best = tolerance;
+  for (const { a, b } of walls)
+    for (const p of [a, b]) {
+      const distance = Math.hypot(point.x - p.x, point.y - p.y);
+      if (distance <= best) {
+        nearest = p;
+        best = distance;
+      }
+    }
+  if (nearest !== point) return { x: nearest.x, y: nearest.y };
+  for (const { a, b } of walls) {
+    const project = (n: number, u: number, v: number) =>
+      Math.max(Math.min(u, v), Math.min(Math.max(u, v), n));
+    const p = { x: project(point.x, a.x, b.x), y: project(point.y, a.y, b.y) };
+    const d = Math.hypot(point.x - p.x, point.y - p.y);
+    if (d <= best) {
+      nearest = p;
+      best = d;
+    }
+  }
+  return { x: nearest.x, y: nearest.y };
+}
+
+// Рухаємо вузол разом із сусідніми паралельними відрізками, зберігаючи прямі кути.
+export function shift(
+  walls: Segment[],
+  wall: Segment,
+  handle: 'a' | 'b' | 'wall',
+  delta: number,
+): Segment[] {
+  const axis = horizontal(wall) === (handle === 'wall') ? 'y' : 'x';
+  const moving = new Set([key(handle === 'b' ? wall.b : wall.a)]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const { a, b } of walls) {
+      if (a[axis] !== b[axis] || moving.has(key(a)) === moving.has(key(b)))
+        continue;
+      moving.add(key(a));
+      moving.add(key(b));
+      changed = true;
+    }
+  }
+  const move = (p: Point) =>
+    moving.has(key(p)) ? { ...p, [axis]: p[axis] + delta } : p;
+  return walls.map((w) => ({ ...w, a: move(w.a), b: move(w.b) }));
+}
+
+function onLine(p: Point, { a, b }: Segment) {
+  return (
+    p.x >= Math.min(a.x, b.x) &&
+    p.x <= Math.max(a.x, b.x) &&
+    p.y >= Math.min(a.y, b.y) &&
+    p.y <= Math.max(a.y, b.y)
+  );
+}
+
+// На перетинах та кінцях накладених відрізків утворюємо спільні вузли.
+// Перший відрізок має пріоритет, тому суміжна кімната не змінює наявну стіну.
+function split(walls: Segment[]) {
+  const result: Segment[] = [],
+    seen = new Set<string>();
+  for (const w of walls) {
+    const axis = horizontal(w) ? 'x' : 'y';
+    const cuts = new Map<number, Point>();
+    const cut = (p: Point) => {
+      if (onLine(p, w)) cuts.set(p[axis], p);
+    };
+    for (const v of walls) {
+      cut(v.a);
+      cut(v.b);
+      if (horizontal(w) === horizontal(v)) continue;
+      const cross = horizontal(w)
+        ? { x: v.a.x, y: w.a.y }
+        : { x: w.a.x, y: v.a.y };
+      if (onLine(cross, v)) cut(cross);
+    }
+    const points = [...cuts.values()].sort(
+      (p, q) => (p[axis] - q[axis]) * Math.sign(w.b[axis] - w.a[axis]),
+    );
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1],
+        b = points[i],
+        k = [key(a), key(b)].sort().join(':');
+      if (seen.has(k)) continue;
+      seen.add(k);
+      result.push({ ...w, id: i === 1 && w.id ? w.id : uid(), a, b });
+    }
+  }
+  return result;
+}
+
+export function geometryChanges(project: Project, lines: Segment[]): Change[] {
+  const floorId = project.floors[0].id;
+  const previous = project.objects.filter(
+    (o) =>
+      'floorId' in o &&
+      o.floorId === floorId &&
+      ['node', 'wall', 'room'].includes(o.kind),
+  );
+  const old = new Map(previous.map((o) => [o.id, o]));
+  const nodes = new Map<string, string>();
+  const next = new Map<string, PlanObject>();
+  function node(p: Point) {
+    const existing = nodes.get(key(p));
+    if (existing) return existing;
+    const id = 'id' in p && typeof p.id === 'string' ? p.id : uid();
+    nodes.set(key(p), id);
+    next.set(id, {
+      kind: 'node',
+      id,
+      floorId,
+      locked: old.get(id)?.locked ?? false,
+      x: p.x,
+      y: p.y,
+    });
+    return id;
+  }
+  for (const { a, b } of lines) for (const p of [a, b]) if ('id' in p) node(p);
+  const walls = split(lines);
+  for (const w of walls) {
+    const { id, thickness, loadBearing } = w;
+    next.set(id, {
+      kind: 'wall',
+      id,
+      floorId,
+      locked: old.get(id)?.locked ?? false,
+      startId: node(w.a),
+      endId: node(w.b),
+      thickness,
+      loadBearing,
+    });
+  }
+  const rooms = previous.filter((o) => o.kind === 'room');
+  for (const { wallIds } of regions(walls)) {
+    const score = (r: (typeof rooms)[number]) =>
+      r.wallIds.filter((id) => wallIds.includes(id)).length;
+    const match = rooms
+      .filter((r) => score(r) >= 2)
+      .sort((a, b) => score(b) - score(a))[0];
+    if (match) rooms.splice(rooms.indexOf(match), 1);
+    const id = match?.id ?? uid();
+    next.set(
+      id,
+      match
+        ? { ...match, wallIds }
+        : { kind: 'room', floorId, id, locked: false, usage: 'other', wallIds },
+    );
+  }
+  const changes: Change[] = [];
+  for (const o of previous)
+    if (!next.has(o.id)) changes.push({ type: 'remove', id: o.id });
+  for (const object of next.values()) {
+    const before = old.get(object.id);
+    if (!before) changes.push({ type: 'add', object });
+    else if (
+      Object.entries(object).some(
+        ([k, v]) =>
+          JSON.stringify(v) !== JSON.stringify(Reflect.get(before, k)),
+      )
+    )
+      changes.push({ type: 'replace', object });
+  }
+  return changes;
+}
+export function frameOf(project: Project) {
+  const nodes = project.objects.filter((o) => o.kind === 'node');
+  const xs = nodes.map((n) => n.x),
+    ys = nodes.map((n) => n.y);
+  if (project.site) {
+    xs.push(0, project.site.width);
+    ys.push(0, project.site.depth);
+  }
+  if (!xs.length) return { x: 0, y: 0, width: 800, depth: 600 };
+  const left = Math.min(...xs),
+    top = Math.min(...ys),
+    right = Math.max(...xs),
+    bottom = Math.max(...ys);
+  return {
+    x: (left + right) / 2,
+    y: (top + bottom) / 2,
+    width: Math.max(100, right - left),
+    depth: Math.max(100, bottom - top),
+  };
+}
