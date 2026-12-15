@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { overlaps, roomAt, wallBox, type Scene } from '../editor/furniture';
 import type { PlanObject, Point } from '../types';
-import { regions, usages, type Segment } from '../editor/rooms';
+import { usages, type Segment, type Region } from '../editor/rooms';
 import { lengthOf, horizontal } from '../editor/walls';
 import { formatNumber } from '../utils/numbers';
 import s from '../App.module.scss';
@@ -45,28 +45,66 @@ function Measure({
   );
 }
 
+function labelPosition(
+  face: Region,
+  scene: Scene,
+  name: string,
+  scale: number,
+) {
+  const width = Math.max(86, name.length * 9 + 10) / scale,
+    depth = 46 / scale;
+  const { x, y } = face.label;
+  for (const [dx, dy] of [
+    [0, 0],
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+    [0, -2],
+    [0, 2],
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+  ]) {
+    const label = {
+      x: x + dx * width * 0.75,
+      y: y + dy * depth,
+      width,
+      depth,
+      rotation: 0,
+    };
+    if (roomAt(label, scene.faces) !== face) continue;
+    if (scene.items.some((f) => overlaps(label, f))) continue;
+    if (scene.walls.some((w) => overlaps(label, wallBox(w)))) continue;
+    return label;
+  }
+  return null;
+}
 export function PlanDrawing({
-  walls,
+  scene,
   rooms,
   selected,
   scale,
   preview,
   guide,
 }: {
-  walls: Segment[];
+  scene: Scene;
   rooms: Room[];
   selected: string | null;
   scale: number;
   preview: Segment[];
   guide: Point | null;
 }) {
+  const { walls, faces } = scene;
   const active = rooms.find((r) => r.id === selected);
   const right = Math.max(...walls.flatMap((w) => [w.a.x, w.b.x]));
   const bottom = Math.max(...walls.flatMap((w) => [w.a.y, w.b.y]));
-  const faces = useMemo(() => regions(walls), [walls]);
+
   return (
     <>
-      {faces.map(({ cells, wallIds, area, label }) => {
+      {faces.map((face) => {
+        const { cells, wallIds, area } = face;
         const room = rooms.find(
           (r) =>
             r.wallIds.length === wallIds.length &&
@@ -74,6 +112,9 @@ export function PlanDrawing({
         );
         if (!room) return null;
         const [name, color] = usages[room.usage];
+        const title =
+          (room.locked ? '▣ ' : '') + (room.name || name).slice(0, 22);
+        const label = labelPosition(face, scene, title, scale);
         const path = cells
           .map(
             (c) =>
@@ -89,17 +130,14 @@ export function PlanDrawing({
               data-contour=""
               className={s.room}
             />
-            {Math.sqrt(area) * 100 * scale > 84 && (
+            {label && (
               <g
                 className={s.label}
                 transform={
                   'translate(' + label.x * scale + ' ' + label.y * scale + ')'
                 }
               >
-                <text y={-4}>
-                  {room.locked ? '▣ ' : ''}
-                  {(room.name || name).slice(0, 22)}
-                </text>
+                <text y={-4}>{title}</text>
                 <text y={15}>{formatNumber(area)} м²</text>
               </g>
             )}

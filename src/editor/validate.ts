@@ -80,6 +80,7 @@ export function validPlan({ floors, objects }: Project): boolean {
           item.boundary.every(validPoint)
         );
       case 'furniture': {
+        if (!Number.isFinite(item.rotation) || !item.catalogId) return false;
         if (item.roomId !== undefined && local(item.roomId)?.kind !== 'room')
           return false;
         if (item.zoneId === undefined) return true;

@@ -1,3 +1,4 @@
+import { corners } from './furniture';
 import { along, at } from './openings';
 import type { Project, Point, PlanObject, Change } from './model';
 import { regions, type Segment } from './rooms';
@@ -235,6 +236,13 @@ export function frameOf(project: Project) {
   const nodes = project.objects.filter((o) => o.kind === 'node');
   const xs = nodes.map((n) => n.x),
     ys = nodes.map((n) => n.y);
+  for (const f of project.objects) {
+    if (f.kind !== 'furniture') continue;
+    for (const p of corners(f)) {
+      xs.push(p.x);
+      ys.push(p.y);
+    }
+  }
   if (project.site) {
     xs.push(0, project.site.width);
     ys.push(0, project.site.depth);

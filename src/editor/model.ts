@@ -4,7 +4,7 @@ import type { RoomType, Rotation, ZoneType } from '../types';
 export type Point = Readonly<{ x: number; y: number }>;
 export type Floor = Readonly<{ id: string; name: string }>;
 type OnFloor = { floorId: string };
-type Footprint = Point & { width: number; depth: number; rotation: Rotation };
+type Footprint = Point & { width: number; depth: number };
 
 type Geometry =
   | (OnFloor & Point & { kind: 'node' })
@@ -39,12 +39,15 @@ type Geometry =
   | (OnFloor &
       Footprint & {
         kind: 'furniture';
+        // x і y задають центр. Кут у градусах за годинниковою стрілкою.
+        rotation: number;
         catalogId: string;
         roomId?: string;
         zoneId?: string;
       })
   | (Footprint & {
       kind: 'stairs';
+      rotation: Rotation;
       lowerFloorId: string;
       upperFloorId: string;
     });

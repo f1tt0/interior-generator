@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   Hand,
+  Sofa,
   Route,
   Undo2,
   Redo2,
@@ -46,6 +47,10 @@ import {
   type Opening,
   type OpeningType,
 } from '../editor/openings';
+
+import { Catalog, FurnitureControls, FurnitureLayer } from './Furniture';
+import { createFurniture, type Product } from '../editor/catalog';
+import { rotate, type Furniture } from '../editor/furniture';
 
 function Dimensions({
   project,
@@ -117,7 +122,7 @@ function Dimensions({
   );
 }
 
-type Tool = OpeningType | 'wall' | 'room' | null;
+type Tool = OpeningType | 'furniture' | 'wall' | 'room' | null;
 type Gesture = {
   id: number;
   start: Point;
@@ -136,6 +141,11 @@ export default function Workspace({ project: initial }: { project: Project }) {
     rooms,
     openings,
     saveOpening,
+    scene,
+    saveFurniture,
+    warning,
+    clearance,
+    setClearance,
     wall,
     item,
     selected,
@@ -150,11 +160,24 @@ export default function Workspace({ project: initial }: { project: Project }) {
     history,
   } = usePlan(initial);
   const [tool, setTool] = useState<Tool>(null);
+  const [product, setProduct] = useState<Product>();
+  const [angle, setAngle] = useState(0);
+  const [dragged, setDragged] = useState<Furniture | null>(null);
+  const furnishing = tool === 'furniture';
+  const current = item?.kind === 'furniture' ? item : null;
+  const opening = item?.kind === 'opening' ? item : null;
+  const deleteLabel = current
+    ? 'Видалити предмет'
+    : opening
+      ? 'Видалити отвір'
+      : 'Видалити стіну';
   const [sizes, setSizes] = useState(widths);
   const [access, setAccess] = useState(false);
   const [sliding, setSliding] = useState<Opening | null>(null);
-  const opening = item?.kind === 'opening' ? item : null;
-  const openingTool = tool && tool !== 'wall' && tool !== 'room' ? tool : null;
+  const openingTool =
+    tool && tool !== 'furniture' && tool !== 'wall' && tool !== 'room'
+      ? tool
+      : null;
   const [frame, setFrame] = useState(() => frameOf(initial));
   const [style, setStyle] = useState(partition);
   const [start, setStart] = useState<Point | null>(null);
@@ -203,6 +226,29 @@ export default function Workspace({ project: initial }: { project: Project }) {
       floorId: project.floors[0].id,
     };
   }
+  function place(p: Point) {
+    return furnishing && product
+      ? createFurniture(
+          product,
+          project.floors[0].id,
+          toPlan(p, origin, scale, snap),
+          angle,
+        )
+      : null;
+  }
+  const draft = dragged ?? (pointer && !space ? place(pointer) : null);
+  const controls =
+    current ??
+    (furnishing && product
+      ? createFurniture(product, project.floors[0].id, { x: 0, y: 0 }, angle)
+      : null);
+  function turn() {
+    if (drag.current) return;
+    if (furnishing && product) {
+      setAngle((angle + 90) % 360);
+      setError('');
+    } else if (current && !current.locked) saveFurniture(rotate(current));
+  }
   const candidate = sliding ?? (pointer && !space ? propose(pointer) : null);
   const host = walls.find((w) => w.id === candidate?.wallId);
   const point = pointer && planPoint(pointer);
@@ -221,6 +267,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
   function cancel() {
     drag.current = null;
     setMoving([]);
+    setDragged(null);
     setSliding(null);
     setStart(null);
     setError('');
@@ -228,6 +275,8 @@ export default function Workspace({ project: initial }: { project: Project }) {
   function choose(next: Tool) {
     cancel();
     setTool(next);
+    setProduct(undefined);
+    setAngle(0);
     setAccess(false);
     setSelected(null);
   }
@@ -246,7 +295,10 @@ export default function Workspace({ project: initial }: { project: Project }) {
       ? 'pan'
       : tool
         ? 'draw'
-        : pick && (wall || opening) && hit === selected && !item?.locked
+        : pick &&
+            (wall || opening || current) &&
+            hit === selected &&
+            !item?.locked
           ? 'move'
           : hand || e.pointerType === 'touch'
             ? 'pan'
@@ -273,6 +325,15 @@ export default function Workspace({ project: initial }: { project: Project }) {
       dy = p.y - action.start.y;
     if (action.mode === 'draw') {
       if (!finish) return;
+      if (furnishing) {
+        const proposed = place(p);
+        if (!proposed) setError('Виберіть предмет ліворуч.');
+        else if (saveFurniture(proposed)) {
+          setTool(null);
+          setSelect(true);
+        }
+        return;
+      }
       if (openingTool) {
         const proposal = propose(p);
         if (!proposal) setError('Клацніть на стіні.');
@@ -302,6 +363,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
         setAccess(false);
       }
       setSliding(null);
+      setDragged(null);
       setMoving([]);
       return;
     }
@@ -311,6 +373,19 @@ export default function Workspace({ project: initial }: { project: Project }) {
         x: action.camera.x + dx,
         y: action.camera.y + dy,
       });
+    if (action.mode === 'move' && current) {
+      const step = snap ? 10 : 1;
+      const moved = {
+        ...current,
+        x: current.x + Math.round(dx / scale / step) * step,
+        y: current.y + Math.round(dy / scale / step) * step,
+      };
+      if (finish) {
+        setDragged(null);
+        saveFurniture(moved);
+      } else setDragged(moved);
+      return;
+    }
     if (action.mode === 'move' && opening) {
       const parent = walls.find((w) => w.id === opening.wallId)!;
       const step = snap ? 10 : 1;
@@ -363,8 +438,20 @@ export default function Workspace({ project: initial }: { project: Project }) {
       e.target.closest('input,select,textarea,dialog')
     )
       return;
+    if (
+      e.code === 'KeyR' &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.repeat &&
+      controls
+    ) {
+      e.preventDefault();
+      turn();
+      return;
+    }
     if (e.code === 'Delete' || e.code === 'Backspace') {
-      if (wall || opening) {
+      if (wall || opening || current) {
         e.preventDefault();
         remove();
       }
@@ -422,6 +509,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
       setSpace(false);
       drag.current = null;
       setMoving([]);
+      setDragged(null);
       setSliding(null);
       setStart(null);
     }
@@ -523,6 +611,14 @@ export default function Workspace({ project: initial }: { project: Project }) {
             <Route size={17} />
             Проходи
           </button>
+          <button
+            className={s.control}
+            aria-pressed={furnishing}
+            onClick={() => choose(furnishing ? null : 'furniture')}
+          >
+            <Sofa size={17} />
+            Меблі
+          </button>
           <div className={s.actions}>
             <button
               className={s.control}
@@ -554,11 +650,11 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 {item.locked ? <Lock size={17} /> : <Unlock size={17} />}
               </button>
             )}
-            {(wall || opening) && (
+            {(wall || opening || current) && (
               <button
                 className={s.control}
-                title={opening ? 'Видалити отвір' : 'Видалити стіну'}
-                aria-label={opening ? 'Видалити отвір' : 'Видалити стіну'}
+                title={deleteLabel}
+                aria-label={deleteLabel}
                 disabled={item?.locked}
                 onClick={remove}
               >
@@ -567,7 +663,21 @@ export default function Workspace({ project: initial }: { project: Project }) {
             )}
           </div>
           {error && <span role="alert">{error}</span>}
-          {openingTool ? (
+          {!error && warning && !access && (
+            <span className={s.warning} role="status">
+              {warning}
+            </span>
+          )}
+          {furnishing ? (
+            <Catalog
+              active={product}
+              pick={(p) => {
+                setProduct(p);
+                setAngle(0);
+                setError('');
+              }}
+            />
+          ) : openingTool ? (
             <div className={s.dimensions}>
               <label>
                 Ширина, см
@@ -602,11 +712,16 @@ export default function Workspace({ project: initial }: { project: Project }) {
           {access ? (
             <AccessPanel
               key={state.revision}
+              items={scene.items}
+              clearance={clearance}
+              setClearance={setClearance}
               walls={walls}
               openings={openings}
             />
           ) : item?.locked ? (
             <span>Об’єкт заблоковано</span>
+          ) : controls ? (
+            <FurnitureControls item={controls} turn={turn} />
           ) : opening ? (
             <OpeningInspector
               key={opening.id + state.revision}
@@ -715,7 +830,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 >
                   {formatNumber(project.site.depth / 100)} м
                 </text>
-                {!walls.length && (
+                {!walls.length && !scene.items.length && (
                   <text
                     x={(project.site.width * scale) / 2}
                     y={(project.site.depth * scale) / 2}
@@ -731,13 +846,16 @@ export default function Workspace({ project: initial }: { project: Project }) {
               !walls.length && <path stroke="currentColor" d="M-8 0H8M0 -8V8" />
             )}
             <PlanDrawing
-              walls={walls}
+              scene={scene}
               rooms={rooms}
               selected={selected}
               scale={scale}
               preview={preview}
               guide={
-                !openingTool && !space && (tool || (snap && select && !hand))
+                !furnishing &&
+                !openingTool &&
+                !space &&
+                (tool || (snap && select && !hand))
                   ? guide
                   : null
               }
@@ -751,6 +869,12 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 active={o.id === selected}
               />
             ))}
+            <FurnitureLayer
+              scene={scene}
+              scale={scale}
+              selected={selected}
+              draft={draft}
+            />
             {candidate && host && (
               <OpeningSymbol
                 value={candidate}
