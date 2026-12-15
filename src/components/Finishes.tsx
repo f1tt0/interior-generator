@@ -259,6 +259,7 @@ export function ZoneLayer({
           sleep: 10,
           work: -18,
           storage: -27,
+          washing: 32,
         }[z.usage];
         const fill =
           'color-mix(in srgb, ' +

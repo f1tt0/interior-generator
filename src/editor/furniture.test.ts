@@ -24,7 +24,8 @@ const scene: Scene = {
   items: [],
   site: undefined,
 };
-const [chair, , wardrobe] = catalog;
+const chair = catalog.find((p) => p.id === 'chair')!,
+  wardrobe = catalog.find((p) => p.id === 'wardrobe')!;
 const cabinet = {
   ...createFurniture(wardrobe, 'floor-1', { x: 300, y: 150 }),
   id: 'cabinet',
@@ -61,6 +62,10 @@ it('uses rotated edges, not just the bounding box, and permits edge contact', ()
 it('checks the door sector on both sides and at both hinges', () => {
   const place = (x: number, y: number, o = door) =>
     placementError({ ...seat, x, y }, { ...scene, openings: [o] });
+  const wide = { ...door, width: 160 };
+  expect(place(220, 60, wide)).toContain('дверей');
+  expect(place(340, 60, wide)).toContain('дверей');
+  expect(place(220, 120, wide)).toBe('');
   expect(place(230, 60)).toContain('дверей');
   expect(place(300, 100)).toBe('');
   expect(place(300, 100, { ...door, hinge: 'end' })).toContain('дверей');

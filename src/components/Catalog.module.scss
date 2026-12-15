@@ -1,0 +1,142 @@
+.menu {
+  position: absolute;
+  grid-row: 2;
+  inset: 0 auto auto 0;
+  width: min(228px, 90%);
+  max-height: 100%;
+  padding: 4px 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-width: 0 1px 1px 0;
+  border-bottom-right-radius: 5px;
+  box-shadow: 2px 3px 8px #0001;
+
+  &[data-folded='true'] {
+    width: auto;
+    padding: 3px;
+
+    label,
+    nav,
+    strong,
+    header button:not(:first-child) {
+      display: none;
+    }
+  }
+
+  &:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  header,
+  label,
+  button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  header {
+    gap: 3px;
+  }
+
+  strong {
+    margin-right: auto;
+  }
+
+  header button {
+    padding: 6px;
+  }
+
+  label {
+    margin: 4px 0 6px;
+    padding: 5px 7px;
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+
+  label:focus-within {
+    outline: 1px solid var(--highlight);
+  }
+
+  input {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: inherit;
+    min-width: 0;
+    width: 100%;
+    font: inherit;
+    font-size: 14px;
+  }
+
+  input::placeholder {
+    color: inherit;
+    opacity: 0.65;
+  }
+
+  nav {
+    overflow: auto;
+    padding: 3px 0 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  nav button {
+    width: 100%;
+    padding: 6px;
+    text-align: left;
+    font-size: 14px;
+    border-radius: 3px;
+  }
+
+  small {
+    display: block;
+    font: 11px var(--mono);
+    opacity: 0.7;
+  }
+
+  .folder small {
+    margin-left: auto;
+    padding-right: 6px;
+  }
+
+  .folder[aria-expanded='true'] {
+    background: var(--field);
+    font-weight: 600;
+  }
+
+  .folder[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+
+  ul {
+    list-style: none;
+    padding: 0 0 0 6px;
+    margin: 1px 0 4px 14px;
+    border-left: 1px solid var(--line);
+  }
+
+  li button[aria-pressed='true'] {
+    background: var(--field);
+    box-shadow: inset 2px 0 var(--highlight);
+  }
+
+  li svg {
+    width: 38px;
+    height: 29px;
+    padding: 3px;
+    background: #eef0f3;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  li button {
+    gap: 6px;
+    padding: 4px 6px;
+  }
+
+  p {
+    padding: 0 8px;
+  }
+}

@@ -1,5 +1,5 @@
 import type { PlanObject, Point, Project } from './model';
-import { swing, type Opening } from './openings';
+import { doorLeaves, swing, type Opening } from './openings';
 import type { Segment, Region } from './rooms';
 
 export type Furniture = Extract<PlanObject, { kind: 'furniture' }>;
@@ -147,7 +147,7 @@ export function placementError(f: Furniture, scene: Scene) {
   for (const o of openings) {
     if (o.type !== 'door') continue;
     const wall = walls.find((w) => w.id === o.wallId);
-    if (wall && inSwing(f, wall, o))
+    if (wall && doorLeaves(o).some((leaf) => inSwing(f, wall, leaf)))
       return 'Предмет заважає відкриванню дверей.';
   }
   return '';

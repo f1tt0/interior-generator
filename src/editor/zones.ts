@@ -10,6 +10,7 @@ export const zoneNames = {
   sleep: 'Сон',
   work: 'Робота',
   storage: 'Зберігання',
+  washing: 'Гігієна',
 };
 export const views = { rooms: 'Кімнати', zones: 'Зони', finish: 'Чистовий' };
 export type View = keyof typeof views;

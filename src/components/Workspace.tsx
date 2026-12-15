@@ -43,18 +43,26 @@ import {
 } from '../editor/walls';
 import type { Segment } from '../editor/rooms';
 
-import { AccessPanel, OpeningInspector, OpeningSymbol } from './Openings';
+import {
+  AccessPanel,
+  DoorWidthHint,
+  OpeningInspector,
+  OpeningSymbol,
+} from './Openings';
 import {
   along,
   conflict,
   locate,
+  doorGaps,
+  maxDoorWidth,
   openingNames,
   widths,
   type Opening,
   type OpeningType,
 } from '../editor/openings';
 
-import { Catalog, FurnitureControls, FurnitureLayer } from './Furniture';
+import { Catalog } from './Catalog';
+import { FurnitureControls, FurnitureLayer } from './Furniture';
 import { createFurniture, type Product } from '../editor/catalog';
 import { rotate, type Furniture } from '../editor/furniture';
 
@@ -186,6 +194,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     history,
   } = usePlan(initial);
   const [tool, setTool] = useState<Tool>(null);
+  const [catalogFolded, setCatalogFolded] = useState(false);
   const [product, setProduct] = useState<Product>();
   const [angle, setAngle] = useState(0);
   const [dragged, setDragged] = useState<Furniture | null>(null);
@@ -263,6 +272,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
   const [snap, setSnap] = useState(true);
   const [pointer, setPointer] = useState<Point | null>(null);
 
+  const panCanvas = space || (furnishing && !product);
   const dotMode = !tool && select && hand;
   const { width, depth } = frame;
   const scale =
@@ -276,8 +286,9 @@ export default function Workspace({ project: initial }: { project: Project }) {
     const raw = toPlan(p, origin, scale, snap);
     return snap ? snapPoint(raw, walls, Math.min(30, 10 / scale)) : raw;
   }
+  const oversizedDoor = openingTool === 'door' && sizes.door > maxDoorWidth;
   function propose(pos: Point) {
-    if (!openingTool) return null;
+    if (!openingTool || oversizedDoor) return null;
     const raw = toPlan(pos, origin, scale, false);
     const host = locate(walls, raw, 8 / scale);
     if (!host) return null;
@@ -306,11 +317,6 @@ export default function Workspace({ project: initial }: { project: Project }) {
       : null;
   }
   const draft = dragged ?? (pointer && !space ? place(pointer) : null);
-  const controls =
-    current ??
-    (furnishing && product
-      ? createFurniture(product, project.floors[0].id, { x: 0, y: 0 }, angle)
-      : null);
   function turn() {
     if (drag.current) return;
     if (furnishing && product) {
@@ -319,7 +325,10 @@ export default function Workspace({ project: initial }: { project: Project }) {
     } else if (current && !current.locked) saveFurniture(rotate(current));
   }
   const candidate = sliding ?? (pointer && !space ? propose(pointer) : null);
-  const host = walls.find((w) => w.id === candidate?.wallId);
+  const measured = candidate ?? (tool || access ? null : opening);
+  const host = walls.find((w) => w.id === measured?.wallId);
+  const gaps =
+    host && measured?.type === 'door' ? doorGaps(host, measured) : null;
   const point = pointer && planPoint(pointer);
   const guide = tool === 'wall' && start && point ? align(start, point) : point;
   const preview =
@@ -353,6 +362,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     if (next === 'paint' && floor) setView('finish');
     if (clean && (next === 'wall' || next === 'room')) setView('rooms');
     setProduct(undefined);
+    setCatalogFolded(false);
     setAngle(0);
     setAccess(false);
     setSelected(null);
@@ -366,7 +376,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     const target = e.target as Element;
     const hit = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
     const end = target.getAttribute('data-end');
-    const forcePan = space || e.button === 1;
+    const forcePan = panCanvas || e.button === 1;
     const pick = !forcePan && !tool && !access && select;
     const mode = forcePan
       ? 'pan'
@@ -457,21 +467,20 @@ export default function Workspace({ project: initial }: { project: Project }) {
             ? roomFor(face, rooms)
             : undefined
           : scene.items.find((f) => f.id === action.hit);
-        choose(null);
         if (target) paint(target, tint, material);
         return;
       }
       if (!finish) return;
       if (furnishing) {
         const proposed = place(p);
-        if (!proposed) choose(null);
-        else if (saveFurniture(proposed)) {
-          setTool(null);
+        if (proposed && saveFurniture(proposed)) {
+          setSelected(null);
           setSelect(true);
         }
         return;
       }
       if (openingTool) {
+        if (oversizedDoor) return;
         const proposal = propose(p);
         if (!proposal) choose(null);
         else if (saveOpening(proposal)) {
@@ -593,7 +602,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
       !e.altKey &&
       !e.metaKey &&
       !e.repeat &&
-      controls
+      (current || (furnishing && product))
     ) {
       e.preventDefault();
       turn();
@@ -954,15 +963,6 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 }}
               />
             </div>
-          ) : furnishing ? (
-            <Catalog
-              active={product}
-              pick={(p) => {
-                setProduct(p);
-                setAngle(0);
-                setError('');
-              }}
-            />
           ) : openingTool ? (
             <div className={s.dimensions}>
               <label>
@@ -971,6 +971,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
                   type="number"
                   required
                   min={1}
+                  max={openingTool === 'door' ? maxDoorWidth : undefined}
                   value={sizes[openingTool] || ''}
                   onChange={(e) =>
                     setSizes({
@@ -980,10 +981,12 @@ export default function Workspace({ project: initial }: { project: Project }) {
                   }
                 />
               </label>
+              {openingTool === 'door' && <DoorWidthHint width={sizes.door} />}
               <span>Клацніть на стіні. Esc — вийти.</span>
             </div>
           ) : (
-            tool && (
+            tool &&
+            !furnishing && (
               <div className={s.dimensions}>
                 <WallOptions value={style} onChange={setStyle} />
                 <span>
@@ -994,6 +997,12 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 </span>
               </div>
             )
+          )}
+          {gaps && host && (
+            <span data-door-gaps="">
+              {horizontal(host) ? 'Зліва' : 'Зверху'} {lengthOf(gaps[0])} см ·{' '}
+              {horizontal(host) ? 'Справа' : 'Знизу'} {lengthOf(gaps[1])} см
+            </span>
           )}
           {access ? (
             <AccessPanel
@@ -1014,8 +1023,8 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 commit([{ type: 'replace', object: { ...zone, usage } }])
               }
             />
-          ) : controls ? (
-            <FurnitureControls item={controls} turn={turn} />
+          ) : current ? (
+            <FurnitureControls item={current} turn={turn} />
           ) : opening ? (
             <OpeningInspector
               key={opening.id + state.revision}
@@ -1088,9 +1097,9 @@ export default function Workspace({ project: initial }: { project: Project }) {
             className={s.canvas}
             role="img"
             aria-label={project.name}
-            data-pan={space || (!tool && hand)}
+            data-pan={panCanvas || (!tool && hand)}
             data-select={!tool && !access && select && !space}
-            data-draw={!!tool && !space}
+            data-draw={!!tool && !panCanvas}
             data-dot={dotMode && !!pointer}
             tabIndex={0}
             onBlur={(e) => delete e.currentTarget.dataset.pointerFocus}
@@ -1188,6 +1197,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 )
               )}
               <PlanDrawing
+                gaps={gaps}
                 view={view}
                 scene={scene}
                 rooms={rooms}
@@ -1264,6 +1274,21 @@ export default function Workspace({ project: initial }: { project: Project }) {
               />
             )}
           </svg>
+          <Catalog
+            visible={furnishing}
+            folded={catalogFolded}
+            toggleFold={() => setCatalogFolded(!catalogFolded)}
+            selected={product}
+            angle={angle}
+            turn={turn}
+            close={() => choose(null)}
+            pick={(p) => {
+              setProduct(p);
+              setAngle(0);
+              setError('');
+              svg.current?.focus();
+            }}
+          />
         </section>
       </main>
       <footer className={s.footer}>

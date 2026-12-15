@@ -2,6 +2,9 @@ import { useState } from 'react';
 import {
   at,
   swing,
+  doorLeaves,
+  maxLeafWidth,
+  maxDoorWidth,
   openingNames,
   type Opening,
   type OpeningType,
@@ -27,7 +30,7 @@ export function OpeningSymbol({
   invalid?: boolean;
 }) {
   const { offset, width, type } = value;
-  const { pivot, closed, open, sweep } = swing(wall, value);
+
   const coords = (d: number, n = 0) => {
     const p = at(wall, d, n);
     return p.x + ' ' + p.y;
@@ -77,36 +80,41 @@ export function OpeningSymbol({
         />
       )}
       {type === 'passage' && <path d={bar(0)} strokeDasharray={4 / scale} />}
-      {type === 'door' && (
-        <g
-          stroke={invalid ? '#df5146' : active ? '#196ecf' : '#354250'}
-          className={s.leaf}
-        >
-          <path
-            d={'M' + pivot.x + ' ' + pivot.y + 'L' + open.x + ' ' + open.y}
-            strokeWidth={3 / scale}
-          />
-          <path
-            d={
-              'M' +
-              closed.x +
-              ' ' +
-              closed.y +
-              'A' +
-              width +
-              ' ' +
-              width +
-              ' 0 0 ' +
-              sweep +
-              ' ' +
-              open.x +
-              ' ' +
-              open.y
-            }
-            strokeDasharray={4 / scale}
-          />
-        </g>
-      )}
+      {type === 'door' &&
+        doorLeaves(value).map((leaf) => {
+          const { pivot, closed, open, sweep } = swing(wall, leaf);
+          return (
+            <g
+              key={leaf.hinge ?? 'start'}
+              stroke={invalid ? '#df5146' : active ? '#196ecf' : '#354250'}
+              className={s.leaf}
+            >
+              <path
+                d={'M' + pivot.x + ' ' + pivot.y + 'L' + open.x + ' ' + open.y}
+                strokeWidth={3 / scale}
+              />
+              <path
+                d={
+                  'M' +
+                  closed.x +
+                  ' ' +
+                  closed.y +
+                  'A' +
+                  leaf.width +
+                  ' ' +
+                  leaf.width +
+                  ' 0 0 ' +
+                  sweep +
+                  ' ' +
+                  open.x +
+                  ' ' +
+                  open.y
+                }
+                strokeDasharray={4 / scale}
+              />
+            </g>
+          );
+        })}
       <path
         data-contour=""
         d={bar(0)}
@@ -117,6 +125,20 @@ export function OpeningSymbol({
   );
 }
 
+export function DoorWidthHint({ width }: { width: number }) {
+  if (width > maxDoorWidth)
+    return (
+      <span role="alert">Максимальна ширина дверей — {maxDoorWidth} см.</span>
+    );
+  return (
+    <span>
+      {width > maxLeafWidth ? 'Двостулкові' : 'Одностулкові'} · до{' '}
+      {width > maxLeafWidth ? maxDoorWidth : maxLeafWidth} см
+      {width <= maxLeafWidth ? ' на стулку' : ''}
+    </span>
+  );
+}
+
 export function OpeningInspector({
   value,
   save,
@@ -124,6 +146,7 @@ export function OpeningInspector({
   value: Opening;
   save: (o: Opening) => void;
 }) {
+  const [width, setWidth] = useState(value.width);
   const [type, setType] = useState(value.type);
   return (
     <form
@@ -161,7 +184,9 @@ export function OpeningInspector({
           type="number"
           required
           min={1}
+          max={type === 'door' ? maxDoorWidth : undefined}
           defaultValue={value.width}
+          onChange={(e) => setWidth(Number(e.target.value))}
         />
       </label>
       <label>
@@ -176,13 +201,16 @@ export function OpeningInspector({
       </label>
       {type === 'door' && (
         <>
-          <label>
-            Петлі
-            <select name="hinge" defaultValue={value.hinge ?? 'start'}>
-              <option value="start">На початку</option>
-              <option value="end">У кінці</option>
-            </select>
-          </label>
+          <DoorWidthHint width={width} />
+          {width <= maxLeafWidth && (
+            <label>
+              Петлі
+              <select name="hinge" defaultValue={value.hinge ?? 'start'}>
+                <option value="start">На початку</option>
+                <option value="end">У кінці</option>
+              </select>
+            </label>
+          )}
           <label>
             Відкривання
             <select name="side" defaultValue={value.side ?? 1}>

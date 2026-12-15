@@ -10,6 +10,18 @@ export const openingNames = {
 };
 export const widths = { door: 90, window: 120, passage: 100 };
 
+export const maxLeafWidth = 100;
+export const maxDoorWidth = 2 * maxLeafWidth;
+
+export function doorLeaves(o: Opening): Opening[] {
+  if (o.width <= maxLeafWidth) return [o];
+  const width = o.width / 2;
+  return [
+    { ...o, width, hinge: 'start' },
+    { ...o, width, offset: o.offset + width, hinge: 'end' },
+  ];
+}
+
 export function along(w: Segment, p: Point) {
   return (
     (p.x - w.a.x) * Math.sign(w.b.x - w.a.x) +
@@ -24,6 +36,17 @@ export function at(w: Segment, distance: number, normal = 0): Point {
     y: w.a.y + distance * y + normal * x,
   };
 }
+export function doorGaps(wall: Segment, door: Opening) {
+  const { offset, width } = door;
+  if (width <= 0 || offset < 0 || offset + width > along(wall, wall.b))
+    return null;
+  const first = { ...wall, b: at(wall, offset) };
+  const last = { ...wall, a: at(wall, offset + width) };
+  return wall.a.x > wall.b.x || wall.a.y > wall.b.y
+    ? [last, first]
+    : [first, last];
+}
+
 export function locate(walls: Segment[], point: Point, tolerance: number) {
   let result: Segment | undefined,
     best = Infinity;
@@ -46,6 +69,8 @@ export function conflict(
 ) {
   if (!Number.isSafeInteger(o.width) || o.width <= 0)
     return 'Введіть цілу ширину від 1 см.';
+  if (o.type === 'door' && o.width > maxDoorWidth)
+    return 'Максимальна ширина дверей — ' + maxDoorWidth + ' см.';
   if (
     !Number.isSafeInteger(o.offset) ||
     o.offset < 0 ||

@@ -355,33 +355,6 @@
   }
 }
 
-.catalog {
-  grid-column: 1/-1;
-  display: grid;
-  gap: 3px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-
-  button {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    text-align: left;
-    padding: 6px;
-  }
-
-  svg {
-    width: 64px;
-    height: 34px;
-  }
-
-  small {
-    display: block;
-    font: 11px var(--mono);
-    opacity: 0.78;
-  }
-}
-
 .warning,
 .tools [role='alert'] {
   font-size: 14px;
@@ -470,22 +443,6 @@
   .themes span,
   .header:has(.level) strong {
     display: none;
-  }
-
-  .catalog {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-
-    button {
-      flex-direction: column;
-      gap: 2px;
-      text-align: center;
-      padding: 2px;
-      font-size: 13px;
-    }
-
-    svg {
-      height: 22px;
-    }
   }
 
   .cards {
@@ -584,11 +541,14 @@
 }
 
 .stage {
+  position: relative;
+
   --fabric: 0.68;
 
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-direction: column;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 
@@ -611,7 +571,7 @@
 
   .canvas {
     width: 100%;
-    height: auto;
+    height: 100%;
     min-height: 0;
   }
 }
