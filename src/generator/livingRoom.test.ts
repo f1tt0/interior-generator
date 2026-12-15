@@ -21,7 +21,7 @@ const door = {
   offset: 280,
   width: 90,
   id: 'door',
-  floorId: 'floor-1',
+
   locked: false,
 } as const;
 const windowOpening = {
@@ -57,7 +57,7 @@ const basic = {
 const sofa = {
   ...createFurniture(
     catalog.find((p) => p.id === 'sofa-3')!,
-    'floor-1',
+
     { x: 210, y: 55 },
   ),
   id: 'fixed',
@@ -238,7 +238,7 @@ it('respects manual zones and does not touch the neighbouring room', () => {
     kind: 'zone',
     usage: 'work',
     id: 'manual',
-    floorId: 'floor-1',
+
     roomId: room.id,
     locked: false,
     boundary: rectangle({ x: 10, y: 10 }, { x: 490, y: 120 }),

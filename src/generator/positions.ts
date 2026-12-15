@@ -11,7 +11,7 @@ import type { Point } from '../editor/model';
 import type { Region } from '../editor/rooms';
 import { horizontal } from '../editor/walls';
 
-type Frame = Point & { rotation: number; floorId: string };
+type Frame = Point & { rotation: number };
 const products = new Map(catalog.map((p) => [p.id, p]));
 export function make(
   id: string,
@@ -25,7 +25,7 @@ export function make(
   return {
     ...createFurniture(
       products.get(model)!,
-      base.floorId,
+
       { x: Math.round(pos.x), y: Math.round(pos.y) },
       (base.rotation + angle + 360) % 360,
     ),
@@ -43,17 +43,60 @@ export function relative(base: Frame, point: Point) {
   };
 }
 
-type Interval = { lo: number; hi: number };
+type Interval = { lo: number; hi: number; window?: boolean };
 type Run = Interval & { base: Frame; gaps: Interval[] };
+
+export function rugPositions(
+  runs: Run[],
+  id: string,
+  model: string,
+  items: Furniture[],
+  center: Point,
+) {
+  const { depth } = products.get(model)!;
+  const result: Furniture[] = [];
+  if (model === 'rug-entry') {
+    for (const run of runs)
+      for (const gap of run.gaps) {
+        const x = (gap.lo + gap.hi) / 2;
+        if (!gap.window && x >= run.lo && x <= run.hi)
+          result.push(make(id, model, run.base, x, depth / 2 + 2));
+      }
+  }
+  for (const f of items) {
+    const bed = f.catalogId.startsWith('bed-');
+    if (model === 'rug-toilet' && f.catalogId !== 'toilet') continue;
+    if (
+      model === 'rug-feet' &&
+      !bed &&
+      !f.catalogId.startsWith('sofa-') &&
+      !['lounge', 'desk', 'desk-xl', 'basin', 'shower', 'bath'].includes(
+        f.catalogId,
+      )
+    )
+      continue;
+    if (model === 'rug-entry') continue;
+    if (bed)
+      for (const side of [-1, 1])
+        result.push(make(id, model, f, (side * (f.width + depth)) / 2, 0, 90));
+    result.push(
+      make(
+        id,
+        model,
+        f,
+        0,
+        (f.depth + depth) / 2 - (model === 'rug-toilet' ? 10 : 0),
+      ),
+    );
+  }
+  if (model === 'rug-feet')
+    result.push(make(id, model, { ...center, rotation: 0 }, 0, 0));
+  return result.map((f) => [f]);
+}
 
 // Локальна вісь X йде вздовж стіни, Y спрямована в кімнату.
 // Край виділення тільки обмежує довжину. Він не створює нової стіни.
-export function wallRuns(
-  scene: Scene,
-  face: Region,
-  area: readonly Point[],
-  floorId: string,
-) {
+export function wallRuns(scene: Scene, face: Region, area: readonly Point[]) {
   const runs: Run[] = [];
   for (const w of scene.walls) {
     if (!face.wallIds.includes(w.id)) continue;
@@ -61,7 +104,7 @@ export function wallRuns(
       const origin = { ...w.a, rotation };
       const base = {
         ...localPoint(origin, 0, w.thickness / 2),
-        floorId,
+
         rotation,
       };
       const end = relative(base, w.b).x;
@@ -84,7 +127,7 @@ export function wallRuns(
         const x = relative(base, at(w, o.offset)).x,
           y = relative(base, at(w, o.offset + o.width)).x;
         const span = { lo: Math.min(x, y), hi: Math.max(x, y) };
-        gaps.push(span);
+        gaps.push({ ...span, window: o.type === 'window' });
       }
       let last: Run | undefined;
       for (const span of spans) {
@@ -108,15 +151,45 @@ function against(r: Run, id: string, model: string, center: number) {
   return make(id, model, r.base, center, Math.ceil(p.depth / 2));
 }
 
-export function alongWalls(runs: Run[], id: string, models: string[]) {
+export function alongWalls(
+  runs: Run[],
+  id: string,
+  models: string[],
+  neighbors: Furniture[] = [],
+  anchors: Point[] = [],
+  passage = 0,
+) {
   const results: Furniture[] = [];
   for (const r of runs) {
     for (const model of models) {
-      const half = products.get(model)!.width / 2;
+      const { width, depth } = products.get(model)!;
+      const half = width / 2;
       const start = Math.ceil(r.lo + half),
         end = Math.floor(r.hi - half);
       if (end < start) continue;
       const positions = new Set([Math.round((start + end) / 2), start, end]);
+      // Коли предмет вужчий за прохід, центр підходу має відступати від кута на пів ширини проходу.
+      if (passage > 2 * half) {
+        positions.add(Math.ceil(r.lo + passage / 2));
+        positions.add(Math.floor(r.hi - passage / 2));
+      }
+      for (const point of anchors)
+        positions.add(
+          Math.max(start, Math.min(end, relative(r.base, point).x)),
+        );
+      for (const f of neighbors) {
+        if (f.rotation !== r.base.rotation) continue;
+        const p = relative(r.base, f);
+        if (Math.abs(p.y - f.depth / 2) > 1) continue;
+        // Глибший сусід може перекрити підхід до менш глибокого предмета.
+        if (passage > 0 && f.depth !== depth) {
+          const spacing = passage / 2 + (f.depth > depth ? f.width / 2 : half);
+          positions.add(Math.ceil(p.x + spacing));
+          positions.add(Math.floor(p.x - spacing));
+        }
+        positions.add(Math.ceil(p.x + f.width / 2 + half));
+        positions.add(Math.floor(p.x - f.width / 2 - half));
+      }
       for (const gap of r.gaps) {
         positions.add(Math.floor(gap.lo - half));
         positions.add(Math.ceil(gap.hi + half));
@@ -169,7 +242,7 @@ export function workspace(desk: Furniture, chairId: string) {
 }
 export function tables(sofa: Furniture, id: string, passage: number) {
   const [a, b] = footprint(sofa);
-  const base = { ...a, floorId: sofa.floorId };
+  const base = { ...a };
   const gap = Math.max(passage, products.get(sofa.catalogId)?.clearance ?? 0);
   return [0, 90].map((angle) => {
     const table = products.get('coffee')!;
@@ -192,7 +265,7 @@ export function tables(sofa: Furniture, id: string, passage: number) {
 }
 
 export function viewingAxis(main: Furniture) {
-  return { ...accessFaces(main)[0], floorId: main.floorId };
+  return { ...accessFaces(main)[0] };
 }
 
 export function televisions(main: Furniture, id: string, runs: Run[]) {
@@ -213,7 +286,7 @@ export function televisions(main: Furniture, id: string, runs: Run[]) {
 
 export function diningGroups(
   points: readonly Point[],
-  floorId: string,
+
   id: (index: number) => string,
   passage: number,
   allowPair: boolean,
@@ -246,7 +319,7 @@ export function diningGroups(
             const table = make(
               id(group.length),
               'dining-4',
-              { x, y, floorId, rotation },
+              { x, y, rotation },
               dx,
               0,
             );

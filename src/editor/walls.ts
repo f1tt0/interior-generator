@@ -1,7 +1,7 @@
 import { corners } from './furniture';
 import { along, at } from './openings';
 import type { Project, Point, PlanObject, Change } from './model';
-import { regions, type Segment } from './rooms';
+import { joinedWalls, regions, type Segment } from './rooms';
 
 export type WallStyle = Pick<Segment, 'thickness' | 'loadBearing'>;
 export const partition: WallStyle = { thickness: 10, loadBearing: false };
@@ -15,16 +15,17 @@ export function segments(project: Project): Segment[] {
   const nodes = new Map(
     project.objects.filter((o) => o.kind === 'node').map((n) => [n.id, n]),
   );
-  return project.objects
-    .filter((o) => o.kind === 'wall')
-    .filter((o) => o.floorId === project.floors[0].id)
-    .map((w) => ({
-      id: w.id,
-      a: nodes.get(w.startId)!,
-      b: nodes.get(w.endId)!,
-      thickness: w.thickness,
-      loadBearing: w.loadBearing,
-    }));
+  return joinedWalls(
+    project.objects
+      .filter((o) => o.kind === 'wall')
+      .map((w) => ({
+        id: w.id,
+        a: nodes.get(w.startId)!,
+        b: nodes.get(w.endId)!,
+        thickness: w.thickness,
+        loadBearing: w.loadBearing,
+      })),
+  );
 }
 export function draw(
   a: Point,
@@ -73,7 +74,7 @@ export function snapPoint(
   return { x: nearest.x, y: nearest.y };
 }
 
-// Рухаємо вузол разом із сусідніми паралельними відрізками, зберігаючи прямі кути.
+// Перенесення стіни обмежене вибраним відрізком. Ручки змінюють довжину.
 export function shift(
   walls: Segment[],
   wall: Segment,
@@ -81,6 +82,76 @@ export function shift(
   delta: number,
 ): Segment[] {
   const axis = horizontal(wall) === (handle === 'wall') ? 'y' : 'x';
+  if (!delta) return walls;
+  if (handle === 'wall') {
+    const moving = new Map<string, Point>();
+    const links: Segment[] = [];
+    const collapsed = new Set<Segment>();
+    const selected = (w: Segment) =>
+      w === wall || (!!wall.id && w.id === wall.id);
+    function endpoint(p: Point, other: Point) {
+      const neighbors = walls.filter(
+        (w) => !selected(w) && (key(w.a) === key(p) || key(w.b) === key(p)),
+      );
+      const q = { x: p.x, y: p.y, [axis]: p[axis] + delta };
+      // Коли відрізок повертають на попередню вісь, прибираємо лише перемичку.
+      const link = neighbors.find(
+        (w) => key(w.a) === key(q) || key(w.b) === key(q),
+      );
+      const alongAxis = axis === 'x' ? 'y' : 'x';
+      if (
+        link &&
+        walls.some((w) => {
+          const end =
+            key(w.a) === key(q) ? w.b : key(w.b) === key(q) ? w.a : undefined;
+          return (
+            end &&
+            (end[alongAxis] - q[alongAxis]) *
+              (other[alongAxis] - p[alongAxis]) <
+              0
+          );
+        }) &&
+        !neighbors.some((w) => horizontal(w) === horizontal(wall))
+      ) {
+        collapsed.add(link);
+        const joint = key(link.a) === key(q) ? link.a : link.b;
+        moving.set(key(p), joint);
+        return joint;
+      }
+      if (!neighbors.some((w) => horizontal(w) === horizontal(wall))) {
+        const moved = { ...p, [axis]: p[axis] + delta };
+        moving.set(key(p), moved);
+        return moved;
+      }
+      // Спільний вузол лишається на місці. Новий вузол має власний ідентифікатор.
+      if (!neighbors.some((w) => onLine(q, w))) {
+        const style =
+          neighbors.find((w) => horizontal(w) !== horizontal(wall)) ?? wall;
+        links.push({
+          id: '',
+          a: p,
+          b: q,
+          thickness: style.thickness,
+          loadBearing: style.loadBearing,
+        });
+      }
+      return q;
+    }
+    const shifted = {
+      ...wall,
+      a: endpoint(wall.a, wall.b),
+      b: endpoint(wall.b, wall.a),
+    };
+    const move = (p: Point) => moving.get(key(p)) ?? p;
+    return [
+      ...walls
+        .filter((w) => !collapsed.has(w))
+        .map((w) =>
+          selected(w) ? shifted : { ...w, a: move(w.a), b: move(w.b) },
+        ),
+      ...links,
+    ];
+  }
   const moving = new Set([key(handle === 'b' ? wall.b : wall.a)]);
   let changed = true;
   while (changed) {
@@ -143,12 +214,8 @@ function split(walls: Segment[]) {
 }
 
 export function geometryChanges(project: Project, lines: Segment[]): Change[] {
-  const floorId = project.floors[0].id;
-  const previous = project.objects.filter(
-    (o) =>
-      'floorId' in o &&
-      o.floorId === floorId &&
-      ['node', 'wall', 'room'].includes(o.kind),
+  const previous = project.objects.filter((o) =>
+    ['node', 'wall', 'room'].includes(o.kind),
   );
   const old = new Map(previous.map((o) => [o.id, o]));
   const nodes = new Map<string, string>();
@@ -161,7 +228,7 @@ export function geometryChanges(project: Project, lines: Segment[]): Change[] {
     next.set(id, {
       kind: 'node',
       id,
-      floorId,
+
       locked: old.get(id)?.locked ?? false,
       x: p.x,
       y: p.y,
@@ -169,13 +236,13 @@ export function geometryChanges(project: Project, lines: Segment[]): Change[] {
     return id;
   }
   for (const { a, b } of lines) for (const p of [a, b]) if ('id' in p) node(p);
-  const walls = split(lines);
+  const walls = joinedWalls(split(lines));
   for (const w of walls) {
     const { id, thickness, loadBearing } = w;
     next.set(id, {
       kind: 'wall',
       id,
-      floorId,
+
       locked: old.get(id)?.locked ?? false,
       startId: node(w.a),
       endId: node(w.b),
@@ -196,13 +263,13 @@ export function geometryChanges(project: Project, lines: Segment[]): Change[] {
       id,
       match
         ? { ...match, wallIds }
-        : { kind: 'room', floorId, id, locked: false, usage: 'other', wallIds },
+        : { kind: 'room', id, locked: false, usage: 'other', wallIds },
     );
   }
   const changes: Change[] = [];
   // Після поділу стіни відлік відступу починається з нового вузла.
   for (const o of project.objects) {
-    if (o.kind !== 'opening' || o.floorId !== floorId) continue;
+    if (o.kind !== 'opening') continue;
     const source = lines.find((w) => w.id === o.wallId);
     if (!source || o.offset + o.width > lengthOf(source)) continue;
     const start = at(source, o.offset),

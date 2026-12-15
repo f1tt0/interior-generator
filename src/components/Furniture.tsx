@@ -1,7 +1,7 @@
 import { FurnitureDrawing } from './FurnitureDrawing';
 import { blockedFront } from '../editor/access';
 import { RotateCw, LockKeyhole, FlipHorizontal2 } from 'lucide-react';
-import { product } from '../editor/catalog';
+import { isRug, product } from '../editor/catalog';
 import {
   placementError,
   accessFaces,
@@ -16,10 +16,12 @@ export function FurnitureControls({
   item,
   turn,
   mirror,
+  save,
 }: {
   item: Furniture;
   turn: () => void;
   mirror: () => void;
+  save: (f: Furniture) => boolean;
 }) {
   const p = product(item);
   return (
@@ -42,9 +44,49 @@ export function FurnitureControls({
           Віддзеркалити
         </button>
       )}
-      <span>
-        Пунктир — місце для доступу{p ? ' (' + p.clearance + ' см)' : ''}.
-      </span>
+      {isRug(item) ? (
+        !item.locked && (
+          <form
+            className={s.dimensions}
+            key={[item.id, item.width, item.depth].join(':')}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              save({
+                ...item,
+                width: Number(data.get('width')),
+                depth: Number(data.get('depth')),
+              });
+            }}
+          >
+            <label>
+              Ширина, см
+              <input
+                name="width"
+                type="number"
+                min={1}
+                required
+                defaultValue={item.width}
+              />
+            </label>
+            <label>
+              Довжина, см
+              <input
+                name="depth"
+                type="number"
+                min={1}
+                required
+                defaultValue={item.depth}
+              />
+            </label>
+            <button className={s.control}>Змінити розмір</button>
+          </form>
+        )
+      ) : (
+        <span>
+          Пунктир — місце для доступу{p ? ' (' + p.clearance + ' см)' : ''}.
+        </span>
+      )}
     </div>
   );
 }
@@ -94,6 +136,7 @@ function SymbolItem({
       <title>{`${entry?.name ?? 'Меблі'} · ${w} × ${d} см`}</title>
       {active &&
         entry &&
+        entry.clearance > 0 &&
         accessFaces(local).map((face, i) => (
           <polygon
             key={i}
@@ -120,7 +163,10 @@ function SymbolItem({
         strokeWidth={Math.min(2.4, Math.max(1.1, 1.32 / scale))}
       >
         {entry ? (
-          <FurnitureDrawing entry={entry} color={f.color} />
+          <FurnitureDrawing
+            entry={{ ...entry, width: w, depth: d }}
+            color={f.color}
+          />
         ) : (
           <rect x={-w / 2} y={-d / 2} width={w} height={d} fill="#eee" />
         )}
@@ -151,11 +197,13 @@ function SymbolItem({
   );
 }
 export function FurnitureLayer({
+  rugs = false,
   scene,
   scale,
   selected,
   draft,
 }: {
+  rugs?: boolean;
   scene: Scene;
   scale: number;
   selected: string | null;
@@ -164,7 +212,7 @@ export function FurnitureLayer({
   return (
     <>
       {scene.items
-        .filter((f) => f.id !== draft?.id)
+        .filter((f) => isRug(f) === rugs && f.id !== draft?.id)
         .map((f) => (
           <SymbolItem
             key={f.id}
@@ -176,7 +224,7 @@ export function FurnitureLayer({
             }
           />
         ))}
-      {draft && (
+      {draft && isRug(draft) === rugs && (
         <SymbolItem
           f={draft}
           scale={scale}

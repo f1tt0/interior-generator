@@ -2,7 +2,7 @@ import { Flooring } from './Finishes';
 import { roomFor, type View } from '../editor/zones';
 import { overlaps, roomAt, wallBox, type Scene } from '../editor/furniture';
 import type { PlanObject, Point } from '../types';
-import { usages, type Segment, type Region } from '../editor/rooms';
+import { wallBounds, usages, type Segment, type Region } from '../editor/rooms';
 import { lengthOf, horizontal } from '../editor/walls';
 import { formatNumber } from '../utils/numbers';
 import s from '../App.module.scss';
@@ -108,6 +108,13 @@ export function PlanDrawing({
 }) {
   const { walls, faces } = scene;
   const active = rooms.find((r) => r.id === selected);
+  const highlighted = new Set(active?.wallIds ?? (selected ? [selected] : []));
+  // Сусідні стіни не повинні перекривати виділення у вузлах.
+  const orderedWalls = highlighted.size
+    ? [...walls].sort(
+        (a, b) => Number(highlighted.has(a.id)) - Number(highlighted.has(b.id)),
+      )
+    : walls;
   const right = Math.max(...walls.flatMap((w) => [w.a.x, w.b.x]));
   const bottom = Math.max(...walls.flatMap((w) => [w.a.y, w.b.y]));
 
@@ -161,23 +168,18 @@ export function PlanDrawing({
           </g>
         );
       })}
-      {walls.map((line) => {
+      {orderedWalls.map((line) => {
         const { a, b, id } = line;
         const width = Math.max(2, line.thickness * scale);
+        const { left, right, top, bottom } = wallBounds(line);
         return (
           <g data-id={id} key={id} className={s.wall}>
-            <line
-              x1={a.x * scale}
-              y1={a.y * scale}
-              x2={b.x * scale}
-              y2={b.y * scale}
-              stroke={
-                id === selected || active?.wallIds.includes(id)
-                  ? 'var(--highlight)'
-                  : 'var(--wall)'
-              }
-              strokeWidth={width}
-              strokeLinecap="square"
+            <rect
+              x={left * scale}
+              y={top * scale}
+              width={(right - left) * scale}
+              height={(bottom - top) * scale}
+              fill={highlighted.has(id) ? 'var(--highlight)' : 'var(--wall)'}
             />
             <line
               data-contour=""

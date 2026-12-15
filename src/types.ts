@@ -1,6 +1,5 @@
 export type {
   Change,
-  Floor,
   GenerationRequest,
   LayoutProposal,
   PlanObject,

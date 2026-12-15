@@ -9,7 +9,6 @@ import {
   Sun,
   Moon,
   Grid3X3,
-  Layers,
   FilePlus2,
   FolderOpen,
   Download,
@@ -22,7 +21,8 @@ import '@fontsource/ibm-plex-sans/cyrillic-600.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import ProjectStart from './components/ProjectStart';
 import Workspace from './components/Workspace';
-import { startProject, type Kind } from './editor/workspace';
+import { startProject } from './editor/workspace';
+import { apartmentTemplate } from './editor/apartment';
 import type { Project } from './types';
 import s from './App.module.scss';
 
@@ -142,10 +142,6 @@ export default function App() {
               </button>
               {!warning && <small>Автозбереження увімкнено</small>}
             </div>
-            <span className={s.level}>
-              <Layers size={16} />
-              {project.floors[0].name}
-            </span>
           </>
         )}
         <div role="group" aria-label="Тема" className={s.themes}>
@@ -230,14 +226,17 @@ export default function App() {
         <main className={s.landing}>
           <div className={s.start}>
             <ProjectStart
-              onStart={(kind: Kind) => replace(startProject(kind))}
+              onStart={(kind) =>
+                replace(
+                  kind === 'apartment'
+                    ? apartmentTemplate()
+                    : startProject('empty'),
+                )
+              }
+              onLoad={pick}
             />
-            <div className={s.fileActions}>
-              <button className={s.control} onClick={pick}>
-                <FolderOpen size={17} />
-                Відкрити JSON
-              </button>
-              {project && (
+            {project && (
+              <div className={s.fileActions}>
                 <button
                   className={s.control}
                   onClick={() => {
@@ -247,8 +246,8 @@ export default function App() {
                 >
                   Повернутися до плану
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </main>
       )}

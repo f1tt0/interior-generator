@@ -10,6 +10,52 @@ export function FurnitureDrawing({
   const { width: w, depth: h, icon } = entry;
   const x = w / 2,
     y = h / 2;
+  if (entry.category === 'rugs') {
+    const toilet = icon === 'rug-toilet',
+      entryMat = icon === 'rug-entry';
+    const fill =
+      color ?? (toilet ? '#72acb0' : entryMat ? '#b98954' : '#be7880');
+    return (
+      <svg
+        x={-x}
+        y={-y}
+        width={w}
+        height={h}
+        viewBox="0 0 100 60"
+        preserveAspectRatio="none"
+      >
+        {toilet ? (
+          <path
+            d="M10 1 H30 V12 C30 32 70 32 70 12 V1 H90 Q99 1 99 10 V50 Q99 59 90 59 H10 Q1 59 1 50 V10 Q1 1 10 1Z"
+            fill={fill}
+          />
+        ) : (
+          <rect
+            x="1"
+            y="1"
+            width="98"
+            height="58"
+            rx={entryMat ? 4 : 12}
+            fill={fill}
+          />
+        )}
+        <g fill="none" stroke="white" strokeOpacity=".62" strokeWidth="1.6">
+          {toilet ? (
+            <path d="M7 10 V47 Q7 53 14 53 H86 Q93 53 93 47 V10 M24 9 C24 41 76 41 76 9" />
+          ) : entryMat ? (
+            Array.from({ length: 11 }, (_, i) => (
+              <path key={i} d={`M${10 + i * 8} 8 v44`} />
+            ))
+          ) : (
+            <>
+              <rect x="7" y="7" width="86" height="46" rx="8" />
+              <path d="M17 30 33 17 50 30 67 17 83 30 67 43 50 30 33 43 Z" />
+            </>
+          )}
+        </g>
+      </svg>
+    );
+  }
   const face = color ?? '#f7f7f5';
   const shade = 'color-mix(in srgb, ' + face + ', #384354 17%)';
   const light = 'color-mix(in srgb, ' + face + ', white 20%)';
@@ -220,6 +266,19 @@ export function FurnitureDrawing({
               />
             ))}
             {line('M20 54h20')}
+          </>
+        );
+      case 'washer':
+      case 'dishwasher':
+        return (
+          <>
+            {panel(0, 0, w, h, 3, color)}
+            {panel(4, 4, w - 8, 9, 2, shade)}
+            {icon === 'washer' ? (
+              <circle cx={w / 2} cy={h / 2 + 5} r={16} fill={shade} />
+            ) : (
+              <path d="M10 24H50M10 33H50M10 42H50" />
+            )}
           </>
         );
       case 'fridge':

@@ -10,8 +10,7 @@ import {
   type OpeningType,
 } from '../editor/openings';
 import type { Segment } from '../editor/rooms';
-import type { Furniture } from '../editor/furniture';
-import { checkAccess } from '../editor/access';
+import type { WalkRoute } from '../editor/access';
 import s from '../App.module.scss';
 
 export function OpeningSymbol({
@@ -224,27 +223,20 @@ export function OpeningInspector({
 }
 
 export function AccessPanel({
-  walls,
-  openings,
-  items,
+  message,
   clearance,
   setClearance,
 }: {
-  walls: Segment[];
-  openings: Opening[];
-  items: Furniture[];
+  message: string;
   clearance: number;
   setClearance: (n: number) => void;
 }) {
-  const [message, setMessage] = useState('');
   return (
     <form
       className={s.dimensions}
       onSubmit={(e) => {
         e.preventDefault();
-        const size = Number(new FormData(e.currentTarget).get('clearance'));
-        setClearance(size);
-        setMessage(checkAccess(walls, openings, size, items));
+        setClearance(Number(new FormData(e.currentTarget).get('clearance')));
       }}
     >
       <label>
@@ -255,11 +247,79 @@ export function AccessPanel({
           min={1}
           required
           defaultValue={clearance}
-          onChange={() => setMessage('')}
         />
       </label>
       <button className={s.control}>Перевірити прохід</button>
-      {message && <span role="status">{message}</span>}
+      <span role="status">{message}</span>
+      <small>
+        Суцільні лінії — між входами, пунктир — до меблів або центру кімнати.
+      </small>
     </form>
+  );
+}
+export function WalkPaths({
+  routes,
+  scale,
+  width,
+}: {
+  routes: WalkRoute[];
+  scale: number;
+  width: number;
+}) {
+  const path = (kind: 'door' | 'item') =>
+    routes
+      .filter(
+        (r) => (r.kind === 'door') === (kind === 'door') && r.path.length > 1,
+      )
+      .map(
+        (r) =>
+          'M' + r.path.map((p) => p.x * scale + ',' + p.y * scale).join('L'),
+      )
+      .join(' ');
+  const doors = path('door'),
+    items = path('item');
+  return (
+    <g
+      pointerEvents="none"
+      aria-label="Маршрути руху"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d={doors}
+        stroke="#1763cd"
+        opacity={0.16}
+        strokeWidth={width * scale}
+      />
+      <path d={items + ' ' + doors} stroke="white" strokeWidth={5} />
+      <path
+        d={items}
+        stroke="#5343ad"
+        strokeWidth={2.5}
+        strokeDasharray="6 6"
+      />
+      <path d={doors} stroke="#1763cd" strokeWidth={3} />
+      {routes.map(({ kind, target, path }, i) => (
+        <g
+          key={i}
+          transform={
+            'translate(' + target.x * scale + ' ' + target.y * scale + ')'
+          }
+        >
+          <circle
+            r={kind === 'door' ? 6 : 4}
+            fill={
+              !path.length ? '#bc3232' : kind === 'door' ? '#1763cd' : '#5343ad'
+            }
+            stroke="white"
+            strokeWidth={2}
+          />
+          {!path.length && (
+            <path d="M-6 -6L6 6M6 -6L-6 6" stroke="#bc3232" strokeWidth={3} />
+          )}
+        </g>
+      ))}
+    </g>
   );
 }
