@@ -6,7 +6,7 @@ export type OpeningType = Opening['type'];
 export const openingNames = {
   door: 'Двері',
   window: 'Вікно',
-  passage: 'Проріз',
+  passage: 'Прохід',
 };
 export const widths = { door: 90, window: 120, passage: 100 };
 

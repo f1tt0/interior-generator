@@ -44,7 +44,13 @@ export function OpeningSymbol({
       pointerEvents={preview ? 'none' : undefined}
       opacity={preview ? 0.72 : 1}
       stroke={
-        invalid ? '#df5146' : active ? 'var(--highlight)' : 'currentColor'
+        invalid
+          ? '#df5146'
+          : active
+            ? 'var(--highlight)'
+            : type === 'window'
+              ? '#146fa8'
+              : 'currentColor'
       }
       fill="none"
       strokeWidth={(active ? 2.4 : 1.5) / scale}
@@ -54,12 +60,21 @@ export function OpeningSymbol({
       </title>
       <path
         d={bar(0)}
-        stroke="var(--field)"
-        strokeWidth={Math.max(wall.thickness, 2 / scale) + 1 / scale}
+        stroke={type === 'window' ? '#a3defe' : 'var(--field)'}
+        strokeWidth={
+          Math.max(wall.thickness, (type === 'window' ? 8 : 2) / scale) +
+          1 / scale
+        }
       />
       <path d={edge(offset) + edge(offset + width)} />
       {type === 'window' && (
-        <path d={bar(-r * 0.55) + bar(0) + bar(r * 0.55)} />
+        <path
+          d={
+            bar(-Math.max(3 / scale, r * 0.72)) +
+            bar(Math.max(3 / scale, r * 0.72)) +
+            edge(offset + width / 2)
+          }
+        />
       )}
       {type === 'passage' && <path d={bar(0)} strokeDasharray={4 / scale} />}
       {type === 'door' && (

@@ -1,3 +1,5 @@
+import { Flooring } from './Finishes';
+import { roomFor, type View } from '../editor/zones';
 import { overlaps, roomAt, wallBox, type Scene } from '../editor/furniture';
 import type { PlanObject, Point } from '../types';
 import { usages, type Segment, type Region } from '../editor/rooms';
@@ -83,6 +85,7 @@ function labelPosition(
 }
 export function PlanDrawing({
   scene,
+  view,
   rooms,
   selected,
   scale,
@@ -90,6 +93,7 @@ export function PlanDrawing({
   guide,
 }: {
   scene: Scene;
+  view: View;
   rooms: Room[];
   selected: string | null;
   scale: number;
@@ -104,12 +108,8 @@ export function PlanDrawing({
   return (
     <>
       {faces.map((face) => {
-        const { cells, wallIds, area } = face;
-        const room = rooms.find(
-          (r) =>
-            r.wallIds.length === wallIds.length &&
-            wallIds.every((id) => r.wallIds.includes(id)),
-        );
+        const { cells, area } = face;
+        const room = roomFor(face, rooms);
         if (!room) return null;
         const [name, color] = usages[room.usage];
         const title =
@@ -123,14 +123,25 @@ export function PlanDrawing({
           .join('');
         return (
           <g key={room.id} data-id={room.id}>
+            {view === 'finish' && (
+              <defs>
+                <Flooring room={room} />
+              </defs>
+            )}
             <path
               d={path}
               transform={'scale(' + scale + ')'}
-              fill={color}
+              fill={
+                view === 'finish'
+                  ? 'url(#floor-' + room.id + ')'
+                  : view === 'zones'
+                    ? 'color-mix(in srgb, ' + color + ', white 65%)'
+                    : color
+              }
               data-contour=""
               className={s.room}
             />
-            {label && (
+            {view === 'rooms' && label && (
               <g
                 className={s.label}
                 transform={
@@ -174,14 +185,15 @@ export function PlanDrawing({
           </g>
         );
       })}
-      {walls.map((l) => (
-        <Measure
-          key={l.id}
-          line={l}
-          scale={scale}
-          outside={horizontal(l) ? l.a.y === bottom : l.a.x === right}
-        />
-      ))}
+      {view !== 'finish' &&
+        walls.map((l) => (
+          <Measure
+            key={l.id}
+            line={l}
+            scale={scale}
+            outside={horizontal(l) ? l.a.y === bottom : l.a.x === right}
+          />
+        ))}
       {walls
         .filter((w) => w.id === selected)
         .map((w) => (
