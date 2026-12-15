@@ -1,3 +1,4 @@
+import { containsZone, roomFor, simplePolygon } from './zones';
 import { conflict, type Opening } from './openings';
 import { useMemo, useState } from 'react';
 import type { Project, Change } from './model';
@@ -92,6 +93,33 @@ export function usePlan(initial: Project) {
     if (next === state) {
       setError(failure);
       return false;
+    }
+    const zones = next.project.objects.filter((o) => o.kind === 'zone');
+    if (
+      zones.length &&
+      changes.some(
+        (c) =>
+          c.type !== 'lock' &&
+          ('id' in c ||
+            ['zone', 'wall', 'node', 'room'].includes(c.object.kind)),
+      )
+    ) {
+      const faces = regions(segments(next.project));
+      const updated = next.project.objects.filter((o) => o.kind === 'room');
+      for (const z of zones) {
+        if (z.floorId !== project.floors[0].id) continue;
+        const face = faces.find((f) => roomFor(f, updated)?.id === z.roomId);
+        if (
+          !face ||
+          !simplePolygon(z.boundary) ||
+          !containsZone(face, z.boundary)
+        ) {
+          setError(
+            'Зона повинна залишатися в межах однієї кімнати без самоперетинів.',
+          );
+          return false;
+        }
+      }
     }
     if (
       items.length &&
@@ -196,7 +224,9 @@ export function usePlan(initial: Project) {
   }
   function remove() {
     if (
-      (item?.kind === 'opening' || item?.kind === 'furniture') &&
+      (item?.kind === 'opening' ||
+        item?.kind === 'furniture' ||
+        item?.kind === 'zone') &&
       commit([{ type: 'remove', id: item.id }])
     )
       setSelected(null);

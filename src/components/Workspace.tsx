@@ -1,6 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   Hand,
+  DoorOpen,
+  PanelTop,
+  Columns2,
+  PaintBucket,
+  Shapes,
+  List,
   Sofa,
   Route,
   Undo2,
@@ -51,6 +57,24 @@ import {
 import { Catalog, FurnitureControls, FurnitureLayer } from './Furniture';
 import { createFurniture, type Product } from '../editor/catalog';
 import { rotate, type Furniture } from '../editor/furniture';
+
+import {
+  Palette,
+  ZoneLayer,
+  ZoneOptions,
+  Vertices,
+  Inventory,
+} from './Finishes';
+import {
+  views,
+  painted,
+  zoneNames,
+  type Room,
+  type View,
+} from '../editor/zones';
+import { useZones } from '../editor/useZones';
+import { roomAt } from '../editor/furniture';
+import { roomFor, zoneSnap } from '../editor/zones';
 
 function Dimensions({
   project,
@@ -122,12 +146,14 @@ function Dimensions({
   );
 }
 
-type Tool = OpeningType | 'furniture' | 'wall' | 'room' | null;
+type Tool =
+  OpeningType | 'zone' | 'paint' | 'furniture' | 'wall' | 'room' | null;
 type Gesture = {
   id: number;
   start: Point;
   camera: Point;
   hit: string | null;
+  vertex: number;
   mode: 'pan' | 'pick' | 'draw' | 'move';
   handle: 'a' | 'b' | 'wall';
   pick: boolean;
@@ -166,16 +192,60 @@ export default function Workspace({ project: initial }: { project: Project }) {
   const furnishing = tool === 'furniture';
   const current = item?.kind === 'furniture' ? item : null;
   const opening = item?.kind === 'opening' ? item : null;
-  const deleteLabel = current
-    ? 'Видалити предмет'
-    : opening
-      ? 'Видалити отвір'
-      : 'Видалити стіну';
+  const [select, setSelect] = useState(true);
+  const [view, setView] = useState<View>('rooms');
+  const clean = view === 'finish';
+  const [listing, setListing] = useState(false);
+  const [floor, setFloor] = useState(false);
+  const [tint, setTint] = useState<string>();
+  const [material, setMaterial] = useState<Room['floorMaterial']>('parquet');
+  const painting = tool === 'paint',
+    zoning = tool === 'zone';
+  const zone = item?.kind === 'zone' ? item : null;
+  const zones = project.objects
+    .filter((o) => o.kind === 'zone')
+    .filter((o) => o.floorId === project.floors[0].id);
+  const zoneEdit = useZones(scene.faces, rooms, commit, setError, (id) => {
+    setSelected(id);
+    setTool(null);
+    setSelect(true);
+  });
+  function paint(
+    target: typeof item,
+    color?: string,
+    cover?: Room['floorMaterial'],
+  ) {
+    if (!target || (target.kind !== 'room' && target.kind !== 'furniture')) {
+      setError(
+        floor ? 'Виберіть підлогу кімнати.' : 'Клацніть на предметі меблів.',
+      );
+      return;
+    }
+    if (target.locked) {
+      setError('Об’єкт заблоковано.');
+      return;
+    }
+    const object = painted(target, color, cover);
+    if (JSON.stringify(target) !== JSON.stringify(object))
+      commit([{ type: 'replace', object }]);
+  }
+  const deleteLabel = zone
+    ? 'Видалити зону'
+    : current
+      ? 'Видалити предмет'
+      : opening
+        ? 'Видалити отвір'
+        : 'Видалити стіну';
   const [sizes, setSizes] = useState(widths);
   const [access, setAccess] = useState(false);
   const [sliding, setSliding] = useState<Opening | null>(null);
   const openingTool =
-    tool && tool !== 'furniture' && tool !== 'wall' && tool !== 'room'
+    tool &&
+    tool !== 'zone' &&
+    tool !== 'paint' &&
+    tool !== 'furniture' &&
+    tool !== 'wall' &&
+    tool !== 'room'
       ? tool
       : null;
   const [frame, setFrame] = useState(() => frameOf(initial));
@@ -187,7 +257,6 @@ export default function Workspace({ project: initial }: { project: Project }) {
   const [size, setSize] = useState({ w: 1, h: 1 });
   const [camera, setCamera] = useState(defaultCamera);
   const [hand, setHand] = useState(true);
-  const [select, setSelect] = useState(true);
 
   const [space, setSpace] = useState(false);
   const [grid, setGrid] = useState(true);
@@ -266,6 +335,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
   }
   function cancel() {
     drag.current = null;
+    zoneEdit.reset();
     setMoving([]);
     setDragged(null);
     setSliding(null);
@@ -275,6 +345,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
   function choose(next: Tool) {
     cancel();
     setTool(next);
+    setListing(false);
+    if (next === 'zone') {
+      if (zoneEdit.polygon) zoneEdit.toggleShape();
+      setView('zones');
+    }
+    if (next === 'paint' && floor) setView('finish');
+    if (clean && (next === 'wall' || next === 'room')) setView('rooms');
     setProduct(undefined);
     setAngle(0);
     setAccess(false);
@@ -290,13 +367,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
     const hit = target.closest('[data-id]')?.getAttribute('data-id') ?? null;
     const end = target.getAttribute('data-end');
     const forcePan = space || e.button === 1;
-    const pick = !forcePan && !tool && select;
+    const pick = !forcePan && !tool && !access && select;
     const mode = forcePan
       ? 'pan'
       : tool
         ? 'draw'
         : pick &&
-            (wall || opening || current) &&
+            (wall || opening || current || zone) &&
             hit === selected &&
             !item?.locked
           ? 'move'
@@ -304,6 +381,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
             ? 'pan'
             : 'pick';
     e.preventDefault();
+    e.currentTarget.dataset.pointerFocus = 'true';
     e.currentTarget.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
     const pos = local(e);
@@ -314,20 +392,79 @@ export default function Workspace({ project: initial }: { project: Project }) {
       start: pos,
       camera,
       hit,
+      vertex: Number(target.getAttribute('data-vertex') ?? -1),
       mode,
       pick,
       handle: end === 'a' || end === 'b' ? end : 'wall',
     };
     if (mode === 'draw' && tool === 'room') setStart(planPoint(pos));
   }
+  const tolerance = snap ? Math.min(24, 10 / scale) : 0;
+  function zonePoint(p: Point, toward?: Point) {
+    const raw = toPlan(p, origin, scale, false);
+    const face =
+      roomAt(raw, scene.faces) ??
+      (toward &&
+        roomAt(
+          toPlan(
+            { x: (p.x + toward.x) / 2, y: (p.y + toward.y) / 2 },
+            origin,
+            scale,
+            false,
+          ),
+          scene.faces,
+        ));
+    return zoneSnap(raw, walls, tolerance, face);
+  }
   function motion(action: Gesture, p: Point, finish: boolean) {
     const dx = p.x - action.start.x,
       dy = p.y - action.start.y;
+    if (action.mode === 'draw' && zoning) {
+      if (finish && !zoneEdit.polygon && Math.hypot(dx, dy) < 4) {
+        choose(null);
+        return;
+      }
+      zoneEdit.draw(
+        zonePoint(action.start, p),
+        zonePoint(p, action.start),
+        Math.hypot(dx, dy) >= 4,
+        finish,
+        scale,
+      );
+      return;
+    }
+    if (action.mode === 'move' && zone) {
+      const face = scene.faces.find(
+        (f) => roomFor(f, rooms)?.id === zone.roomId,
+      );
+      zoneEdit.move(
+        zone,
+        action.vertex,
+        {
+          x: Math.round(dx / scale),
+          y: Math.round(dy / scale),
+        },
+        finish,
+        (point) => zoneSnap(point, walls, tolerance, face),
+      );
+      return;
+    }
     if (action.mode === 'draw') {
+      if (painting && finish) {
+        const face = roomAt(toPlan(p, origin, scale, false), scene.faces);
+        const target = floor
+          ? face
+            ? roomFor(face, rooms)
+            : undefined
+          : scene.items.find((f) => f.id === action.hit);
+        choose(null);
+        if (target) paint(target, tint, material);
+        return;
+      }
       if (!finish) return;
       if (furnishing) {
         const proposed = place(p);
-        if (!proposed) setError('Виберіть предмет ліворуч.');
+        if (!proposed) choose(null);
         else if (saveFurniture(proposed)) {
           setTool(null);
           setSelect(true);
@@ -336,11 +473,15 @@ export default function Workspace({ project: initial }: { project: Project }) {
       }
       if (openingTool) {
         const proposal = propose(p);
-        if (!proposal) setError('Клацніть на стіні.');
+        if (!proposal) choose(null);
         else if (saveOpening(proposal)) {
           setTool(null);
           setSelect(true);
         }
+        return;
+      }
+      if (tool === 'room' && Math.hypot(dx, dy) < 4) {
+        choose(null);
         return;
       }
       const end = planPoint(p);
@@ -349,15 +490,23 @@ export default function Workspace({ project: initial }: { project: Project }) {
         return;
       }
       const last = tool === 'wall' ? align(start, end) : end;
+      if (start.x === last.x && start.y === last.y) {
+        choose(null);
+        return;
+      }
       const ok = update([
         ...walls,
         ...draw(start, last, style, tool === 'room'),
       ]);
-      if (tool === 'room') setStart(null);
-      else if (ok) setStart(last);
+      if (ok) choose(null);
+      else if (tool === 'room') setStart(null);
       return;
     }
     if (Math.hypot(dx, dy) < 4) {
+      if (finish && !action.hit && action.pick) {
+        choose(null);
+        return;
+      }
       if (finish && action.pick) {
         setSelected(action.hit);
         setAccess(false);
@@ -450,8 +599,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
       turn();
       return;
     }
+    if (zoning && e.code === 'Enter' && zoneEdit.vertices.length) {
+      e.preventDefault();
+      zoneEdit.close();
+      return;
+    }
     if (e.code === 'Delete' || e.code === 'Backspace') {
-      if (wall || opening || current) {
+      if (wall || opening || current || zone) {
         e.preventDefault();
         remove();
       }
@@ -532,93 +686,141 @@ export default function Workspace({ project: initial }: { project: Project }) {
     <>
       <main className={s.workspace}>
         <aside className={s.tools}>
-          <button
-            className={s.control}
-            aria-pressed={select && !tool}
-            onClick={() => {
-              choose(null);
-              setSelect(tool ? true : !select);
-            }}
-          >
-            <MousePointer2 size={17} />
-            Вибір
-          </button>
-          <button
-            className={s.control}
-            aria-pressed={hand && !tool}
-            onClick={() => {
-              if (tool) choose(null);
-              setHand(tool ? true : !hand);
-            }}
-          >
-            <Hand size={17} />
-            Рука
-          </button>
-          <button
-            className={s.control}
-            aria-pressed={grid}
-            onClick={() => setGrid(!grid)}
-          >
-            <Grid2X2 size={17} />
-            Сітка
-          </button>
-          <button
-            className={s.control}
-            aria-pressed={snap}
-            onClick={() => setSnap(!snap)}
-            title="Крок 10 см"
-          >
-            <Magnet size={17} />
-            Прив’язка
-          </button>
-
-          <button
-            className={s.control}
-            aria-pressed={tool === 'wall'}
-            onClick={() => choose(tool === 'wall' ? null : 'wall')}
-          >
-            <PencilRuler size={17} />
-            Стіна
-          </button>
-          <button
-            className={s.control}
-            aria-pressed={tool === 'room'}
-            onClick={() => choose(tool === 'room' ? null : 'room')}
-          >
-            <Square size={17} />
-            Кімната
-          </button>
-          <div className={s.openingTools}>
-            {(['door', 'window', 'passage'] as const).map((kind) => (
-              <button
-                key={kind}
-                className={s.control}
-                aria-pressed={tool === kind}
-                onClick={() => choose(tool === kind ? null : kind)}
-              >
-                {openingNames[kind]}
-              </button>
-            ))}
+          <div className={s.group} role="group" aria-label="Навігація">
+            <button
+              className={s.control}
+              aria-pressed={select && !tool && !access}
+              onClick={() => {
+                choose(null);
+                setSelect(tool || access ? true : !select);
+              }}
+            >
+              <MousePointer2 size={17} />
+              Вибір
+            </button>
+            <button
+              className={s.control}
+              aria-pressed={hand && !tool}
+              onClick={() => {
+                if (tool) choose(null);
+                setHand(tool ? true : !hand);
+              }}
+            >
+              <Hand size={17} />
+              Рука
+            </button>
+            <button
+              className={s.control}
+              aria-pressed={grid}
+              onClick={() => setGrid(!grid)}
+            >
+              <Grid2X2 size={17} />
+              Сітка
+            </button>
+            <button
+              className={s.control}
+              aria-pressed={snap}
+              onClick={() => setSnap(!snap)}
+              title="Крок 10 см"
+            >
+              <Magnet size={17} />
+              Прив’язка
+            </button>
           </div>
-          <button
-            className={s.control}
-            aria-pressed={access}
-            onClick={() => {
-              choose(null);
-              setAccess(!access);
-            }}
-          >
-            <Route size={17} />
-            Проходи
-          </button>
-          <button
-            className={s.control}
-            aria-pressed={furnishing}
-            onClick={() => choose(furnishing ? null : 'furniture')}
-          >
-            <Sofa size={17} />
-            Меблі
-          </button>
+          <div className={s.group} role="group" aria-label="Побудова">
+            <button
+              className={s.control}
+              aria-pressed={tool === 'wall'}
+              onClick={() => choose(tool === 'wall' ? null : 'wall')}
+            >
+              <PencilRuler size={17} />
+              Стіна
+            </button>
+            <button
+              className={s.control}
+              aria-pressed={tool === 'room'}
+              onClick={() => choose(tool === 'room' ? null : 'room')}
+            >
+              <Square size={17} />
+              Кімната
+            </button>
+
+            {(['door', 'window', 'access', 'passage'] as const).map((kind) =>
+              kind === 'access' ? (
+                <button
+                  key={kind}
+                  className={s.control}
+                  aria-pressed={access}
+                  title="Перевірити доступність кімнат і меблів"
+                  onClick={() => {
+                    choose(null);
+                    setAccess(!access);
+                  }}
+                >
+                  <Route size={17} />
+                  Маршрути
+                </button>
+              ) : (
+                <button
+                  key={kind}
+                  className={s.control}
+                  aria-pressed={tool === kind}
+                  title={
+                    kind === 'passage'
+                      ? 'Створити проріз без дверей у стіні'
+                      : openingNames[kind]
+                  }
+                  onClick={() => choose(tool === kind ? null : kind)}
+                >
+                  {kind === 'door' ? (
+                    <DoorOpen size={17} />
+                  ) : kind === 'window' ? (
+                    <PanelTop size={17} />
+                  ) : (
+                    <Columns2 size={17} />
+                  )}
+                  {openingNames[kind]}
+                </button>
+              ),
+            )}
+          </div>
+          <div className={s.group} role="group" aria-label="Інтер’єр">
+            <button
+              className={s.control}
+              aria-pressed={furnishing}
+              onClick={() => choose(furnishing ? null : 'furniture')}
+            >
+              <Sofa size={17} />
+              Меблі
+            </button>
+            <button
+              className={s.control}
+              aria-pressed={zoning}
+              onClick={() => choose(zoning ? null : 'zone')}
+            >
+              <Shapes size={17} />
+              Зона
+            </button>
+            <button
+              className={s.control}
+              aria-pressed={painting}
+              onClick={() => choose(painting ? null : 'paint')}
+            >
+              <PaintBucket size={17} />
+              Заливка
+            </button>
+            <button
+              className={s.control}
+              aria-pressed={listing}
+              onClick={() => {
+                choose(null);
+                setListing(!listing);
+              }}
+            >
+              <List size={17} />
+              Список
+            </button>
+          </div>
           <div className={s.actions}>
             <button
               className={s.control}
@@ -650,7 +852,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 {item.locked ? <Lock size={17} /> : <Unlock size={17} />}
               </button>
             )}
-            {(wall || opening || current) && (
+            {(wall || opening || current || zone) && (
               <button
                 className={s.control}
                 title={deleteLabel}
@@ -668,7 +870,91 @@ export default function Workspace({ project: initial }: { project: Project }) {
               {warning}
             </span>
           )}
-          {furnishing ? (
+          {listing && (
+            <Inventory
+              items={scene.items}
+              selected={selected}
+              pick={(id) => {
+                choose(null);
+                setListing(true);
+                setSelect(true);
+                setSelected(id);
+              }}
+            />
+          )}
+          {zoning ? (
+            <>
+              <div className={s.dimensions}>
+                <label>
+                  Форма
+                  <select
+                    value={zoneEdit.polygon ? 'polygon' : 'rect'}
+                    onChange={zoneEdit.toggleShape}
+                  >
+                    <option value="rect">Прямокутник</option>
+                    <option value="polygon">Багатокутник</option>
+                  </select>
+                </label>
+              </div>
+              <ZoneOptions
+                polygon={zoneEdit.polygon}
+                usage={zoneEdit.usage}
+                change={zoneEdit.setUsage}
+              />
+              {zones.length > 0 && (
+                <div className={s.inventory}>
+                  {zones.map((z, i) => (
+                    <button
+                      key={z.id}
+                      className={s.control}
+                      onClick={() => {
+                        choose(null);
+                        setSelect(true);
+                        setSelected(z.id);
+                      }}
+                    >
+                      {i + 1}. {zoneNames[z.usage]}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : painting ? (
+            <div className={s.paint}>
+              <div>
+                <button
+                  className={s.control}
+                  aria-pressed={!floor}
+                  onClick={() => {
+                    setFloor(false);
+                    setError('');
+                  }}
+                >
+                  Меблі
+                </button>
+                <button
+                  className={s.control}
+                  aria-pressed={floor}
+                  onClick={() => {
+                    setFloor(true);
+                    setView('finish');
+                    setError('');
+                  }}
+                >
+                  Підлога
+                </button>
+              </div>
+              <Palette
+                floor={floor}
+                color={tint}
+                material={material}
+                apply={(c, m) => {
+                  setTint(c);
+                  setMaterial(m);
+                }}
+              />
+            </div>
+          ) : furnishing ? (
             <Catalog
               active={product}
               pick={(p) => {
@@ -703,7 +989,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 <span>
                   {tool === 'room'
                     ? 'Потягніть від кута до кута.'
-                    : 'Клацайте по кутах плану.'}{' '}
+                    : 'Вкажіть початок і кінець стіни.'}{' '}
                   Esc — завершити.
                 </span>
               </div>
@@ -711,7 +997,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
           )}
           {access ? (
             <AccessPanel
-              key={state.revision}
+              key={'access-' + state.revision}
               items={scene.items}
               clearance={clearance}
               setClearance={setClearance}
@@ -720,6 +1006,14 @@ export default function Workspace({ project: initial }: { project: Project }) {
             />
           ) : item?.locked ? (
             <span>Об’єкт заблоковано</span>
+          ) : zone ? (
+            <ZoneOptions
+              usage={zone.usage}
+              boundary={zone.boundary}
+              change={(usage) =>
+                commit([{ type: 'replace', object: { ...zone, usage } }])
+              }
+            />
           ) : controls ? (
             <FurnitureControls item={controls} turn={turn} />
           ) : opening ? (
@@ -736,13 +1030,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
             />
           ) : item?.kind === 'room' ? (
             <RoomInspector
-              key={item.id}
+              key={'room-' + item.id + '-' + state.revision}
               room={item}
               apply={(object) => commit([{ type: 'replace', object }])}
             />
-          ) : !tool && (project.site || simple) ? (
+          ) : !listing && !tool && (project.site || simple) ? (
             <Dimensions
-              key={state.revision}
+              key={'dimensions-' + state.revision}
               project={project}
               onResize={(p) => {
                 if (resize(p)) {
@@ -752,149 +1046,225 @@ export default function Workspace({ project: initial }: { project: Project }) {
               }}
             />
           ) : null}
-        </aside>
-        <svg
-          ref={svg}
-          className={s.canvas}
-          role="img"
-          aria-label={project.name}
-          data-pan={space || (!tool && hand)}
-          data-select={!tool && select && !space}
-          data-draw={!!tool && !space}
-          data-dot={dotMode && !!pointer}
-          tabIndex={0}
-          onPointerEnter={(event) => {
-            trackPointer(event);
-            if (
-              document.activeElement instanceof HTMLButtonElement &&
-              document.activeElement.matches(':focus:not(:focus-visible)')
-            )
-              event.currentTarget.focus();
-          }}
-
-          onPointerDown={begin}
-          onPointerUp={(e) => {
-            const action = drag.current;
-            if (action?.id !== e.pointerId) return;
-            drag.current = null;
-            motion(action, local(e), true);
-            if (e.pointerType === 'touch') setPointer(null);
-          }}
-          onLostPointerCapture={(e) => {
-            if (drag.current?.id === e.pointerId) cancel();
-          }}
-          onPointerLeave={() => setPointer(null)}
-          onPointerMove={(e) => {
-            trackPointer(e);
-            const action = drag.current;
-            if (action?.id === e.pointerId) motion(action, local(e), false);
-          }}
-        >
-          <defs>
-            <pattern
-              id="grid"
-              patternUnits="userSpaceOnUse"
-              x={origin.x}
-              y={origin.y}
-              width={step}
-              height={step}
-            >
-              <path
-                d={'M0 ' + step + 'V0H' + step}
-                stroke="var(--grid)"
-                fill="none"
-              />
-            </pattern>
-          </defs>
-          {grid && <rect width="100%" height="100%" fill="url(#grid)" />}
-          <g transform={'translate(' + origin.x + ' ' + origin.y + ')'}>
-            {project.site ? (
-              <g>
-                <rect
-                  width={project.site.width * scale}
-                  height={project.site.depth * scale}
-                  fill="var(--ink)"
-                  fillOpacity=".045"
-                  stroke="currentColor"
-                  strokeDasharray="7 5"
-                />
-                <text x={(project.site.width * scale) / 2} y={-12}>
-                  {formatNumber(project.site.width / 100)} м
-                </text>
-                <text
-                  transform={
-                    'translate(-12 ' +
-                    (project.site.depth * scale) / 2 +
-                    ') rotate(-90)'
+          {item &&
+            !item.locked &&
+            (item.kind === 'room' || item.kind === 'furniture') && (
+              <details key={'materials-' + item.id} className={s.properties}>
+                <summary>
+                  {item.kind === 'room' ? 'Матеріал підлоги' : 'Колір меблів'}
+                </summary>
+                <Palette
+                  floor={item.kind === 'room'}
+                  color={item.kind === 'room' ? item.floorColor : item.color}
+                  material={
+                    item.kind === 'room' ? item.floorMaterial : undefined
                   }
-                >
-                  {formatNumber(project.site.depth / 100)} м
-                </text>
-                {!walls.length && !scene.items.length && (
-                  <text
-                    x={(project.site.width * scale) / 2}
-                    y={(project.site.depth * scale) / 2}
-                  >
-                    {formatNumber(
-                      (project.site.width * project.site.depth) / 10000,
-                    )}{' '}
-                    м²
-                  </text>
-                )}
-              </g>
-            ) : (
-              !walls.length && <path stroke="currentColor" d="M-8 0H8M0 -8V8" />
+                  apply={(c, m) => {
+                    paint(item, c, m);
+                    if (item.kind === 'room') setView('finish');
+                  }}
+                />
+              </details>
             )}
-            <PlanDrawing
-              scene={scene}
-              rooms={rooms}
-              selected={selected}
-              scale={scale}
-              preview={preview}
-              guide={
-                !furnishing &&
-                !openingTool &&
-                !space &&
-                (tool || (snap && select && !hand))
-                  ? guide
-                  : null
-              }
-            />
-            {openings.map((o) => (
-              <OpeningSymbol
-                key={o.id}
-                value={o}
-                wall={walls.find((w) => w.id === o.wallId)!}
-                scale={scale}
-                active={o.id === selected}
-              />
+        </aside>
+        <section className={s.stage} data-view={view}>
+          <nav className={s.views} aria-label="Вигляд плану">
+            {(Object.keys(views) as View[]).map((key) => (
+              <button
+                className={s.control}
+                key={key}
+                aria-pressed={key === view}
+                onClick={() => {
+                  if (zoning || zone) choose(null);
+                  setView(key);
+                }}
+              >
+                {views[key]}
+              </button>
             ))}
-            <FurnitureLayer
-              scene={scene}
-              scale={scale}
-              selected={selected}
-              draft={draft}
-            />
-            {candidate && host && (
-              <OpeningSymbol
-                value={candidate}
-                wall={host}
+          </nav>
+          <svg
+            ref={svg}
+            className={s.canvas}
+            role="img"
+            aria-label={project.name}
+            data-pan={space || (!tool && hand)}
+            data-select={!tool && !access && select && !space}
+            data-draw={!!tool && !space}
+            data-dot={dotMode && !!pointer}
+            tabIndex={0}
+            onBlur={(e) => delete e.currentTarget.dataset.pointerFocus}
+            onPointerEnter={(event) => {
+              trackPointer(event);
+              if (
+                document.activeElement instanceof HTMLButtonElement &&
+                document.activeElement.matches(':focus:not(:focus-visible)')
+              )
+                document.activeElement.blur();
+            }}
+
+            onContextMenu={(e) => {
+              if (tool || access) {
+                e.preventDefault();
+                choose(null);
+              }
+            }}
+            onPointerDown={begin}
+            onPointerUp={(e) => {
+              const action = drag.current;
+              if (action?.id !== e.pointerId) return;
+              drag.current = null;
+              motion(action, local(e), true);
+              if (e.pointerType === 'touch') setPointer(null);
+            }}
+            onLostPointerCapture={(e) => {
+              if (drag.current?.id === e.pointerId) cancel();
+            }}
+            onPointerLeave={() => setPointer(null)}
+            onPointerMove={(e) => {
+              trackPointer(e);
+              const action = drag.current;
+              if (action?.id === e.pointerId) motion(action, local(e), false);
+            }}
+          >
+            <defs>
+              <pattern
+                id="grid"
+                patternUnits="userSpaceOnUse"
+                x={origin.x}
+                y={origin.y}
+                width={step}
+                height={step}
+              >
+                <path
+                  d={'M0 ' + step + 'V0H' + step}
+                  stroke="var(--grid)"
+                  fill="none"
+                />
+              </pattern>
+            </defs>
+            {grid && !clean && (
+              <rect width="100%" height="100%" fill="url(#grid)" />
+            )}
+            <g transform={'translate(' + origin.x + ' ' + origin.y + ')'}>
+              {project.site && !clean ? (
+                <g>
+                  <rect
+                    width={project.site.width * scale}
+                    height={project.site.depth * scale}
+                    fill="var(--ink)"
+                    fillOpacity=".045"
+                    stroke="currentColor"
+                    strokeDasharray="7 5"
+                  />
+                  <text x={(project.site.width * scale) / 2} y={-12}>
+                    {formatNumber(project.site.width / 100)} м
+                  </text>
+                  <text
+                    transform={
+                      'translate(-12 ' +
+                      (project.site.depth * scale) / 2 +
+                      ') rotate(-90)'
+                    }
+                  >
+                    {formatNumber(project.site.depth / 100)} м
+                  </text>
+                  {!walls.length && !scene.items.length && (
+                    <text
+                      x={(project.site.width * scale) / 2}
+                      y={(project.site.depth * scale) / 2}
+                    >
+                      {formatNumber(
+                        (project.site.width * project.site.depth) / 10000,
+                      )}{' '}
+                      м²
+                    </text>
+                  )}
+                </g>
+              ) : (
+                !clean &&
+                !walls.length && (
+                  <path stroke="currentColor" d="M-8 0H8M0 -8V8" />
+                )
+              )}
+              <PlanDrawing
+                view={view}
+                scene={scene}
+                rooms={rooms}
+                selected={selected}
                 scale={scale}
-                active
-                preview
-                invalid={!!conflict(candidate, openings, lengthOf(host))}
+                preview={preview}
+                guide={
+                  !zoning &&
+                  !painting &&
+                  !clean &&
+                  !furnishing &&
+                  !openingTool &&
+                  !space &&
+                  (tool || (snap && select && !hand))
+                    ? guide
+                    : null
+                }
+              />
+              {view === 'zones' && (
+                <ZoneLayer
+                  furniture={scene.items}
+                  zones={zones}
+                  rooms={rooms}
+                  scale={scale}
+                  selected={selected}
+                  draft={
+                    zoneEdit.draft ??
+                    (zoning && pointer && zoneEdit.vertices.length
+                      ? [...zoneEdit.vertices, zonePoint(pointer)]
+                      : null)
+                  }
+                />
+              )}
+              {openings.map((o) => (
+                <OpeningSymbol
+                  key={o.id}
+                  value={o}
+                  wall={walls.find((w) => w.id === o.wallId)!}
+                  scale={scale}
+                  active={o.id === selected}
+                />
+              ))}
+              <FurnitureLayer
+                scene={scene}
+                scale={scale}
+                selected={selected}
+                draft={draft}
+              />
+              {zoning && <Vertices points={zoneEdit.vertices} scale={scale} />}
+              {zone && !zone.locked && (
+                <Vertices
+                  points={zoneEdit.draft ?? zone.boundary}
+                  id={zone.id}
+                  scale={scale}
+                />
+              )}
+              {candidate && host && (
+                <OpeningSymbol
+                  value={candidate}
+                  wall={host}
+                  scale={scale}
+                  active
+                  preview
+                  invalid={!!conflict(candidate, openings, lengthOf(host))}
+                />
+              )}
+            </g>
+            {dotMode && pointer && (
+              <circle
+                className={s.pointerDot}
+                cx={pointer.x}
+                cy={pointer.y}
+                r={4}
               />
             )}
-          </g>
-          {dotMode && pointer && (
-            <circle
-              className={s.pointerDot}
-              cx={pointer.x}
-              cy={pointer.y}
-              r={4}
-            />
-          )}
-        </svg>
+          </svg>
+        </section>
       </main>
       <footer className={s.footer}>
         <span>{project.name}</span>

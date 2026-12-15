@@ -27,6 +27,8 @@ type Geometry =
   | (OnFloor & {
       kind: 'room';
       name?: string;
+      floorMaterial?: 'parquet' | 'tile' | 'laminate';
+      floorColor?: string;
       usage: RoomType | 'bathroom' | 'hall' | 'other';
       wallIds: readonly string[];
     })
@@ -42,6 +44,7 @@ type Geometry =
         // x і y задають центр. Кут у градусах за годинниковою стрілкою.
         rotation: number;
         catalogId: string;
+        color?: string;
         roomId?: string;
         zoneId?: string;
       })
