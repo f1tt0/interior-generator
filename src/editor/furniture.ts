@@ -1,9 +1,16 @@
 import type { PlanObject, Point, Project } from './model';
+import { product } from './catalog';
 import { doorLeaves, swing, type Opening } from './openings';
 import type { Segment, Region } from './rooms';
 
 export type Furniture = Extract<PlanObject, { kind: 'furniture' }>;
-export type Rect = Point & { width: number; depth: number; rotation: number };
+export type Rect = Point & {
+  catalogId?: string;
+  mirrored?: boolean;
+  width: number;
+  depth: number;
+  rotation: number;
+};
 const eps = 1e-7;
 export function rotate(f: Furniture): Furniture {
   return { ...f, rotation: (f.rotation + 90) % 360 };
@@ -30,13 +37,70 @@ function axes(angle: number) {
 function dot(a: Point, b: Point) {
   return a.x * b.x + a.y * b.y;
 }
-export function localPoint(r: Rect, x: number, y: number) {
+export function localPoint(
+  r: Point & { rotation: number },
+  x: number,
+  y: number,
+) {
   const [u, v] = axes(r.rotation);
   return { x: r.x + u.x * x + v.x * y, y: r.y + u.y * x + v.y * y };
 }
+function sectionDepth(r: Rect) {
+  return r.catalogId
+    ? product({ catalogId: r.catalogId })?.sectionDepth
+    : undefined;
+}
+
+// Дві прямокутні частини одного предмета. Кут належить основній секції.
+export function footprint(r: Rect): Rect[] {
+  const t = sectionDepth(r);
+  if (!t) return [r];
+  const side = r.mirrored ? 1 : -1;
+  return [
+    {
+      ...localPoint(r, 0, (t - r.depth) / 2),
+      width: r.width,
+      depth: t,
+      rotation: r.rotation,
+    },
+    {
+      ...localPoint(r, (side * (r.width - t)) / 2, t / 2),
+      width: r.depth - t,
+      depth: t,
+      rotation: (r.rotation + 360 + side * 90) % 360,
+    },
+  ];
+}
+
+// Перед внутрішнім кутом не потрібен окремий підхід крізь бічну секцію.
+export function accessFaces(r: Rect): Rect[] {
+  const [main, wing] = footprint(r);
+  if (!wing) return [main];
+  return [
+    {
+      ...main,
+      ...localPoint(main, ((r.mirrored ? -1 : 1) * wing.depth) / 2, 0),
+      width: main.width - wing.depth,
+    },
+    wing,
+  ];
+}
+
 export function corners(r: Rect) {
   const w = r.width / 2,
     h = r.depth / 2;
+  const t = sectionDepth(r);
+  if (t) {
+    const sign = r.mirrored ? -1 : 1;
+    return [
+      [-w, -h],
+      [w, -h],
+      [w, t - h],
+      [t - w, t - h],
+      [t - w, h],
+      [-w, h],
+    ].map(([x, y]) => localPoint(r, sign * x, y));
+  }
   return [
     [-w, -h],
     [w, -h],
@@ -53,7 +117,9 @@ export function front(r: Rect, depth: number): Rect {
   };
 }
 // Теорема про роздільну вісь. Дотик країв дозволено.
-export function overlaps(a: Rect, b: Rect) {
+export function overlaps(a: Rect, b: Rect): boolean {
+  if (sectionDepth(a)) return footprint(a).some((r) => overlaps(r, b));
+  if (sectionDepth(b)) return footprint(b).some((r) => overlaps(a, r));
   const ua = axes(a.rotation),
     ub = axes(b.rotation);
   const delta = { x: b.x - a.x, y: b.y - a.y };
@@ -147,7 +213,12 @@ export function placementError(f: Furniture, scene: Scene) {
   for (const o of openings) {
     if (o.type !== 'door') continue;
     const wall = walls.find((w) => w.id === o.wallId);
-    if (wall && doorLeaves(o).some((leaf) => inSwing(f, wall, leaf)))
+    if (
+      wall &&
+      doorLeaves(o).some((leaf) =>
+        footprint(f).some((part) => inSwing(part, wall, leaf)),
+      )
+    )
       return 'Предмет заважає відкриванню дверей.';
   }
   return '';

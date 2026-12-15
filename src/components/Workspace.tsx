@@ -196,6 +196,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
   const [tool, setTool] = useState<Tool>(null);
   const [catalogFolded, setCatalogFolded] = useState(false);
   const [product, setProduct] = useState<Product>();
+  const [mirrored, setMirrored] = useState(false);
   const [angle, setAngle] = useState(0);
   const [dragged, setDragged] = useState<Furniture | null>(null);
   const furnishing = tool === 'furniture';
@@ -307,16 +308,24 @@ export default function Workspace({ project: initial }: { project: Project }) {
     };
   }
   function place(p: Point) {
-    return furnishing && product
-      ? createFurniture(
-          product,
-          project.floors[0].id,
-          toPlan(p, origin, scale, snap),
-          angle,
-        )
-      : null;
+    if (!furnishing || !product) return null;
+    const f = createFurniture(
+      product,
+      project.floors[0].id,
+      toPlan(p, origin, scale, snap),
+      angle,
+    );
+    return mirrored && product.sectionDepth ? { ...f, mirrored: true } : f;
   }
   const draft = dragged ?? (pointer && !space ? place(pointer) : null);
+  function mirror() {
+    if (drag.current) return;
+    if (furnishing) {
+      setError('');
+      setMirrored(!mirrored);
+    } else if (current && !current.locked)
+      saveFurniture({ ...current, mirrored: !current.mirrored });
+  }
   function turn() {
     if (drag.current) return;
     if (furnishing && product) {
@@ -364,6 +373,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     setProduct(undefined);
     setCatalogFolded(false);
     setAngle(0);
+    setMirrored(false);
     setAccess(false);
     setSelected(null);
   }
@@ -1024,7 +1034,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
               }
             />
           ) : current ? (
-            <FurnitureControls item={current} turn={turn} />
+            <FurnitureControls item={current} turn={turn} mirror={mirror} />
           ) : opening ? (
             <OpeningInspector
               key={opening.id + state.revision}
@@ -1280,11 +1290,14 @@ export default function Workspace({ project: initial }: { project: Project }) {
             toggleFold={() => setCatalogFolded(!catalogFolded)}
             selected={product}
             angle={angle}
+            mirrored={mirrored}
+            mirror={mirror}
             turn={turn}
             close={() => choose(null)}
             pick={(p) => {
               setProduct(p);
               setAngle(0);
+              setMirrored(false);
               setError('');
               svg.current?.focus();
             }}

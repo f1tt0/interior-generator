@@ -44,6 +44,7 @@ type Geometry =
         // x і y задають центр. Кут у градусах за годинниковою стрілкою.
         rotation: number;
         catalogId: string;
+        mirrored?: boolean;
         color?: string;
         roomId?: string;
         zoneId?: string;

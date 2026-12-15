@@ -4,6 +4,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RotateCw,
+  FlipHorizontal2,
   Search,
   X,
 } from 'lucide-react';
@@ -27,6 +28,8 @@ export function Catalog({
   selected,
   angle,
   turn,
+  mirrored,
+  mirror,
   pick,
   close,
 }: {
@@ -36,6 +39,8 @@ export function Catalog({
   selected?: Product;
   angle: number;
   turn: () => void;
+  mirrored: boolean;
+  mirror: () => void;
   pick: (p: Product) => void;
   close: () => void;
 }) {
@@ -77,6 +82,16 @@ export function Catalog({
           {folded ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
         </button>
         <strong>Меблі</strong>
+        {selected?.sectionDepth && (
+          <button
+            aria-pressed={mirrored}
+            onClick={mirror}
+            aria-label="Віддзеркалити"
+            title="Змінити бік секції"
+          >
+            <FlipHorizontal2 size={15} />
+          </button>
+        )}
         {selected && (
           <button
             onClick={turn}

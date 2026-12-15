@@ -2,13 +2,14 @@ import { it, expect } from 'vitest';
 import { catalog, createFurniture } from './catalog';
 import {
   corners,
+  localPoint,
   front,
   overlaps,
   placementError,
   rotate,
   type Scene,
 } from './furniture';
-import { checkAccess, frontWarning, connected } from './access';
+import { blockedFront, checkAccess, frontWarning, connected } from './access';
 import { startProject } from './workspace';
 import { segments } from './walls';
 import { regions } from './rooms';
@@ -128,4 +129,51 @@ it('records one move, supports undo and redo, rejects a locked rotation', () => 
       changes: [{ type: 'replace', object: { ...rotate(seat), locked: true } }],
     }),
   ).toBe(locked);
+});
+
+const sectional = {
+  ...createFurniture(
+    catalog.find((p) => p.id === 'sofa-sectional')!,
+    'floor-1',
+    { x: 400, y: 300 },
+  ),
+  id: 'sectional',
+};
+it.each([0, 90, 180, 270])(
+  'leaves the inside of the sectional open when rotated %i degrees',
+  (rotation) => {
+    for (const mirrored of [false, true]) {
+      const f = { ...sectional, rotation, mirrored };
+      const sign = mirrored ? -1 : 1;
+      const at = (x: number, y: number) => ({
+        ...seat,
+        ...localPoint(f, x * sign, y),
+        rotation,
+      });
+      const inside = at(65, 85);
+      expect(corners(f)).toHaveLength(6);
+      expect(overlaps(f, inside)).toBe(false);
+      expect(placementError(inside, { ...scene, items: [f] })).toBe('');
+      expect(overlaps(at(-100, 60), f)).toBe(true);
+      expect(overlaps(f, at(80, -60))).toBe(true);
+      expect(blockedFront(f, [f, inside], walls)).toBe(false);
+      expect(blockedFront(f, [f, at(-30, 65)], walls)).toBe(true);
+      expect(blockedFront(f, [f, at(80, 10)], walls)).toBe(true);
+    }
+  },
+);
+it('checks door arcs against the actual sectional instead of the empty corner', () => {
+  const f = { ...sectional, x: 400, y: 120 };
+  const bottom = { ...door, wallId: 'wall-2', offset: 300 };
+  const shortWalls = segments(startProject('apartment', 800, 300));
+  const testScene = {
+    ...scene,
+    walls: shortWalls,
+    faces: regions(shortWalls),
+    openings: [bottom],
+  };
+  expect(placementError(f, testScene)).toBe('');
+  expect(placementError({ ...f, mirrored: true }, testScene)).toContain(
+    'дверей',
+  );
 });

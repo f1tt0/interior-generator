@@ -31,6 +31,37 @@ export function FurnitureDrawing({
   }
   function shape() {
     switch (icon) {
+      case 'sectional': {
+        const t = entry.sectionDepth!,
+          arm = 13;
+        const seat = (w - t - arm) / 3,
+          side = (h - t - arm) / 2;
+        return (
+          <>
+            <path
+              d={`M1 10 Q1 1 10 1 H${w - 10} Q${w - 1} 1 ${w - 1} 10 V${t - 10} Q${w - 1} ${t - 1} ${w - 10} ${t - 1} H${t - 1} V${h - 10} Q${t - 1} ${h - 1} ${t - 10} ${h - 1} H10 Q1 ${h - 1} 1 ${h - 10} Z`}
+              fill={shade}
+            />
+            {panel(22, 22, t - 24, t - 24, 6)}
+            {panel(4, 4, t - 6, 17, 5, light)}
+            {panel(4, 22, 17, t - 24, 5, light)}
+            {repeat(3, (i) => (
+              <>
+                {panel(t + i * seat, 22, seat - 2, t - 25, 6)}
+                {panel(t + i * seat, 4, seat - 2, 17, 5, light)}
+              </>
+            ))}
+            {repeat(2, (i) => (
+              <>
+                {panel(22, t + i * side, t - 25, side - 2, 6)}
+                {panel(4, t + i * side, 17, side - 2, 5, light)}
+              </>
+            ))}
+            {panel(w - arm, 12, arm - 2, t - 20, 4, light)}
+            {panel(12, h - arm, t - 20, arm - 2, 4, light)}
+          </>
+        );
+      }
       case 'round':
       case 'stool':
         return (
