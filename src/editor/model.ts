@@ -45,6 +45,7 @@ type Geometry =
         rotation: number;
         catalogId: string;
         mirrored?: boolean;
+        generated?: 'living';
         color?: string;
         roomId?: string;
         zoneId?: string;

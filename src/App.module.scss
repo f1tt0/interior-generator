@@ -406,6 +406,20 @@
   cursor: default;
 }
 
+.tools.generator {
+  display: flex;
+  height: 100%;
+}
+
+.tools[hidden] {
+  display: none;
+}
+
+.tools .generate {
+  grid-column: 1/-1;
+  justify-content: center;
+}
+
 .tools > span {
   grid-column: 1/-1;
 }

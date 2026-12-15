@@ -1,5 +1,6 @@
 import { catalog, createFurniture } from '../editor/catalog';
 import {
+  accessFaces,
   localPoint,
   footprint,
   type Furniture,
@@ -107,28 +108,15 @@ function against(r: Run, id: string, model: string, center: number) {
   return make(id, model, r.base, center, Math.ceil(p.depth / 2));
 }
 
-export function alongWalls(
-  runs: Run[],
-  id: string,
-  models: string[],
-  opposite?: Furniture,
-) {
+export function alongWalls(runs: Run[], id: string, models: string[]) {
   const results: Furniture[] = [];
   for (const r of runs) {
-    if (opposite && (opposite.rotation + 180) % 360 !== r.base.rotation)
-      continue;
-    const target = opposite ? relative(r.base, opposite) : null;
-    if (target && target.y <= 0) continue;
     for (const model of models) {
       const half = products.get(model)!.width / 2;
       const start = Math.ceil(r.lo + half),
         end = Math.floor(r.hi - half);
       if (end < start) continue;
-      const positions = new Set([
-        target?.x ?? Math.round((start + end) / 2),
-        start,
-        end,
-      ]);
+      const positions = new Set([Math.round((start + end) / 2), start, end]);
       for (const gap of r.gaps) {
         positions.add(Math.floor(gap.lo - half));
         positions.add(Math.ceil(gap.hi + half));
@@ -136,7 +124,6 @@ export function alongWalls(
       for (const t of [0.25, 0.75, 0.5])
         positions.add(Math.round(start + (end - start) * t));
       for (const x of positions) {
-        if (target && Math.abs(target.x - x) > 60) continue;
         const item = against(r, id, model, x);
         if (item) results.push(item);
       }
@@ -202,4 +189,144 @@ export function tables(sofa: Furniture, id: string, passage: number) {
       angle,
     );
   });
+}
+
+export function viewingAxis(main: Furniture) {
+  return { ...accessFaces(main)[0], floorId: main.floorId };
+}
+
+export function televisions(main: Furniture, id: string, runs: Run[]) {
+  const axis = viewingAxis(main);
+  const depth = products.get('tv')!.depth;
+  const gaps = new Set<number>();
+  for (const r of runs) {
+    if (r.base.rotation !== (axis.rotation + 180) % 360) continue;
+    const { x, y } = relative(r.base, axis);
+    const gap = y - axis.depth / 2 - depth;
+    if (gap >= 200 && gap <= 320 && against(r, id, 'tv', x)) gaps.add(gap);
+  }
+  for (const gap of [250, 220, 280, 310, 190]) gaps.add(gap);
+  return [...gaps].map((g) =>
+    make(id, 'tv', axis, 0, axis.depth / 2 + g + depth / 2, 180),
+  );
+}
+
+export function diningGroups(
+  points: readonly Point[],
+  floorId: string,
+  id: (index: number) => string,
+  passage: number,
+  allowPair: boolean,
+) {
+  const centers = (values: number[], margin: number) => {
+    const lo = Math.min(...values) + margin,
+      hi = Math.max(...values) - margin;
+    if (hi < lo) return [];
+    return [
+      ...new Set(
+        [0, 1, 0.5, 0.25, 0.75].map((t) => Math.round(lo + (hi - lo) * t)),
+      ),
+    ];
+  };
+  const groups: Furniture[][] = [];
+  for (const half of allowPair ? [120, 60] : [60])
+    for (const rotation of [0, 90]) {
+      const xs = centers(
+        points.map((p) => p.x),
+        (rotation ? 95 : half) + passage,
+      );
+      const ys = centers(
+        points.map((p) => p.y),
+        (rotation ? half : 95) + passage,
+      );
+      for (const x of xs)
+        for (const y of ys) {
+          const group: Furniture[] = [];
+          for (const dx of half === 120 ? [-60, 60] : [0]) {
+            const table = make(
+              id(group.length),
+              'dining-4',
+              { x, y, floorId, rotation },
+              dx,
+              0,
+            );
+            group.push(table);
+            for (const side of [-1, 1])
+              for (const offset of [-30, 30])
+                group.push(
+                  make(
+                    id(group.length),
+                    'chair',
+                    table,
+                    offset,
+                    side * 70,
+                    side === 1 ? 180 : 0,
+                  ),
+                );
+          }
+          groups.push(group);
+        }
+    }
+  return groups;
+}
+
+// Ряд займає простінок від кута до отвору або між двома отворами.
+// Залишаємо монтажний зазор тільки на краю, без проміжків між предметами.
+export function wallRows(
+  runs: Run[],
+  anchor: Furniture,
+  groups: { models: string[]; limit: number }[],
+  id: (index: number) => string,
+) {
+  const rows: Furniture[][] = [];
+  for (const run of runs) {
+    if (anchor.rotation !== run.base.rotation) continue;
+    const { x, y } = relative(run.base, anchor);
+    if (Math.abs(y - anchor.depth / 2) > 1 || x < run.lo || x > run.hi)
+      continue;
+    let lo = run.lo,
+      hi = run.hi;
+    for (const g of run.gaps) {
+      if (g.hi <= x) lo = Math.max(lo, g.hi);
+      if (g.lo >= x) hi = Math.min(hi, g.lo);
+    }
+    const left = x - anchor.width / 2 - lo,
+      right = hi - x - anchor.width / 2;
+    const tolerance = Math.min(30, (hi - lo) * 0.05);
+    function fill(a: number, b: number, row: Furniture[]) {
+      if (a + b <= tolerance) {
+        rows.push(row);
+        return;
+      }
+      const sign = a > tolerance ? -1 : 1;
+      const space = sign === -1 ? a : b;
+      for (const { models, limit } of groups) {
+        if (row.filter((f) => models.includes(f.catalogId)).length >= limit)
+          continue;
+        for (const model of models) {
+          const width = products.get(model)!.width;
+          if (width > space) continue;
+          const center =
+            x +
+            sign *
+              (anchor.width / 2 +
+                (sign === -1 ? left : right) -
+                space +
+                width / 2);
+          const f = against(run, id(row.length), model, center);
+          if (!f) continue;
+
+          fill(sign === -1 ? a - width : a, sign === 1 ? b - width : b, [
+            ...row,
+            f,
+          ]);
+        }
+      }
+    }
+    if (left >= 0 && right >= 0) fill(left, right, []);
+  }
+  const cabinets = (row: Furniture[]) =>
+    row.filter((f) => ['wardrobe', 'slide', 'closet'].includes(f.catalogId))
+      .length;
+  return rows.sort((a, b) => cabinets(b) - cabinets(a) || b.length - a.length);
 }

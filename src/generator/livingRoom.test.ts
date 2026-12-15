@@ -1,3 +1,5 @@
+import { relative, viewingAxis } from './positions';
+import { exclude, previewLayout } from './preview';
 import { it, expect } from 'vitest';
 import { livingGroups } from './proposal';
 import { generateLivingRoom, type LivingRequest } from './livingRoom';
@@ -41,6 +43,7 @@ function request(...extra: PlanObject[]): LivingRequest {
   };
 }
 const basic = {
+  dining: 0,
   coffee: 1,
   tv: 1,
   lounge: 0,
@@ -100,8 +103,13 @@ it('uses a single left or right sectional with one shared table and media unit',
       'sofa-sectional',
       'tv',
     ]);
-    expect(l.groups[0].ids).toHaveLength(2);
-    expect(l.groups[0].parts.reduce((n, p) => n + area(p), 0)).toBe(60800);
+    expect(l.groups[0].ids).toHaveLength(3);
+    expect(
+      livingGroups(l.items.filter((f) => f.catalogId !== 'tv'))[0].parts.reduce(
+        (n, p) => n + area(p),
+        0,
+      ),
+    ).toBe(60800);
     expect(
       checkAccess(
         sceneFor(req.project).walls,
@@ -111,7 +119,7 @@ it('uses a single left or right sectional with one shared table and media unit',
       ),
     ).toBe(connected);
     const withoutTable = l.items.filter((f) => f.catalogId !== 'coffee');
-    expect(livingGroups(withoutTable)[0].parts).toHaveLength(1);
+    expect(livingGroups(withoutTable)[0].parts).toHaveLength(3);
   }
 });
 it('preserves a fixed sofa without placing a second one', () => {
@@ -271,4 +279,95 @@ it('keeps both door leaves clear when filling a large living room', () => {
       1,
     );
   }
+});
+
+it('previews edited furniture without touching history and rejects obsolete results', () => {
+  const req = request(sofa);
+  const state = createEditor(req.project);
+  const layout = generateLivingRoom({ ...req, counts: basic }).layouts[0];
+  expect(exclude(layout, sofa)).toBeUndefined();
+  const coffee = layout.items.find((f) => f.catalogId === 'coffee')!;
+  const preview = previewLayout(
+    state,
+    layout,
+    exclude(layout, coffee)!.removed,
+  )!;
+  expect(preview.scene.items.map((f) => f.catalogId)).toEqual(['sofa-3', 'tv']);
+  expect(previewLayout(state, layout, [])!.scene.items).toHaveLength(3);
+  expect(state.past).toHaveLength(0);
+  const applied = editorReducer(state, {
+    type: 'commit',
+    changes: preview.changes,
+    revision: preview.revision,
+  });
+  expect(sceneFor(applied.project).items).toEqual(preview.scene.items);
+  expect(previewLayout(applied, layout, [])).toBeUndefined();
+  expect(editorReducer(applied, { type: 'undo' }).project).toEqual(req.project);
+});
+it('removes a new workstation together when its office chair is excluded', () => {
+  const req = { ...request(), project: startProject('apartment') };
+  const layout = generateLivingRoom({ ...req, counts: { ...basic, work: 1 } })
+    .layouts[0];
+  const office = layout.items.find((f) => f.catalogId === 'office')!;
+  const removed = exclude(layout, office)!.removed;
+  expect(removed).toHaveLength(2);
+  expect(removed.some((f) => f.catalogId.startsWith('desk'))).toBe(true);
+  const preview = previewLayout(createEditor(req.project), layout, removed)!;
+  expect(
+    preview.scene.items.every((f) => !removed.some((o) => o.id === f.id)),
+  ).toBe(true);
+});
+
+it('групує ТВ, обідній стіл та суцільний ряд у вітальні з чотирма входами', () => {
+  const project = startProject('apartment', 800, 600);
+  const doors = [90, 60, 620, 450].map((offset, i) => ({
+    ...door,
+    offset,
+    id: 'entry-' + i,
+    wallId: 'wall-' + i,
+  }));
+  const result = generateLivingRoom({
+    ...request(),
+    project: { ...project, objects: [...project.objects, ...doors] },
+    seed: 1,
+  });
+  const layout = result.layouts[0];
+  expect(layout.groups.some((g) => g.usage === 'work')).toBe(false);
+  expect(layout.items.some((f) => f.catalogId === 'lounge')).toBe(true);
+  const main = layout.items.find((f) => f.catalogId.startsWith('sofa-'))!;
+  const tv = layout.items.find((f) => f.catalogId === 'tv')!;
+  const axis = viewingAxis(main),
+    p = relative(axis, tv);
+  expect(Math.abs(p.x)).toBe(0);
+  expect(tv.rotation).toBe((axis.rotation + 180) % 360);
+  expect(p.y - (axis.depth + tv.depth) / 2).toBeLessThanOrEqual(320);
+  expect(layout.groups.find((g) => g.usage === 'rest')?.ids).toEqual(
+    expect.arrayContaining([main.id, tv.id]),
+  );
+  const dining = layout.groups.filter((g) => g.usage === 'dining');
+  expect(dining).toHaveLength(1);
+  expect(dining[0].ids).toHaveLength(10);
+  const [first, second] = layout.items.filter(
+    (f) => f.catalogId === 'dining-4',
+  );
+  expect(Math.abs(relative(first, second).x)).toBe(first.width);
+  expect(Math.abs(relative(first, second).y)).toBe(0);
+  expect(layout.items.filter((f) => f.catalogId === 'chair')).toHaveLength(8);
+  expect(
+    exclude(
+      layout,
+      layout.items.find((f) => f.catalogId === 'chair')!,
+    )?.removed,
+  ).toHaveLength(10);
+  const row = layout.items
+    .filter(
+      (f) =>
+        f.rotation === main.rotation &&
+        Math.abs(relative(main, f).y - (f.depth - main.depth) / 2) <= 1,
+    )
+    .sort((a, b) => relative(main, a).x - relative(main, b).x);
+  expect(row.length).toBeGreaterThan(1);
+  for (const [i, f] of row.entries())
+    if (i)
+      expect(relative(row[i - 1], f).x).toBe((row[i - 1].width + f.width) / 2);
 });
