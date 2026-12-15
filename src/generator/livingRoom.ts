@@ -1,6 +1,8 @@
 import { checkAccess, connected, frontWarning } from '../editor/access';
 import {
   footprint,
+  overlaps,
+  localPoint,
   placementError,
   roomAt,
   type Furniture,
@@ -16,6 +18,12 @@ import {
 } from '../editor/zones';
 import {
   alongWalls,
+  wallRows,
+  viewingAxis,
+  televisions,
+  diningGroups,
+  relative,
+  make,
   sectionalPositions,
   workspace,
   tables,
@@ -24,6 +32,7 @@ import {
 import {
   proposal,
   rank,
+  directRoutes,
   compareLayouts,
   type LivingLayout,
   type Palette,
@@ -31,8 +40,9 @@ import {
 
 const models = {
   sofa: ['sofa-3', 'sofa-4', 'sofa-2', 'sofa-sectional'],
-  coffee: ['coffee'],
   tv: ['tv'],
+  coffee: ['coffee'],
+  dining: ['dining-4'],
   lounge: ['lounge'],
   storage: ['closet', 'wardrobe', 'slide', 'single'],
   books: ['bookcase'],
@@ -49,21 +59,23 @@ export type LivingRequest = GenerationRequest & {
   palette?: Palette;
 };
 type Result = { layouts: LivingLayout[]; warnings: string[]; error?: string };
-const roles = Object.keys(models) as Role[];
-const limits: Record<Role, number> = {
+export const roles = Object.keys(models) as Role[];
+export const limits: Record<Role, number> = {
   sofa: 1,
   coffee: 1,
   tv: 1,
+  dining: 1,
   lounge: 2,
-  storage: 2,
+  storage: 3,
   books: 1,
   chest: 1,
   work: 1,
   pouf: 2,
 };
-const labels: Record<Role, string> = {
+export const labels: Record<Role, string> = {
   sofa: 'диван',
   coffee: 'журнальний столик',
+  dining: 'обідній стіл із 4 стільцями',
   tv: 'тумба під телевізор',
   lounge: 'крісло',
   storage: 'шафа',
@@ -72,7 +84,7 @@ const labels: Record<Role, string> = {
   work: 'робоче місце',
   pouf: 'пуф',
 };
-function ofRole(items: Furniture[], role: Role) {
+export function ofRole(items: Furniture[], role: Role) {
   return items.filter((f) => models[role].includes(f.catalogId));
 }
 function coverage(poly: readonly Point[], item: Furniture) {
@@ -151,14 +163,11 @@ export function generateLivingRoom(request: LivingRequest): Result {
   }
   if (counts.sofa === 0 && counts.lounge === 0)
     return fail('Для відпочинку потрібен диван або крісло.');
-  const runs = wallRuns(
-    scene,
-    face,
-    selection ?? face.cells.flatMap((c) => [c, { x: c.x + c.w, y: c.y + c.h }]),
-    room.floorId,
-  );
+  const bounds =
+    selection ?? face.cells.flatMap((c) => [c, { x: c.x + c.w, y: c.y + c.h }]);
+  const runs = wallRuns(scene, face, bounds, room.floorId);
   const ids = new Set(project.objects.map((o) => o.id));
-  const id = (role: Role | 'office', index = 0) => {
+  const id = (role: Role | 'office' | 'row', index = 0) => {
     let key = 'living-' + roomId + '-' + role + '-' + index;
     while (ids.has(key)) key += '-';
     return key;
@@ -168,11 +177,13 @@ export function generateLivingRoom(request: LivingRequest): Result {
     for (const f of batch) {
       if (!inside(f) || placementError(f, check)) return false;
       const usage =
-        role === 'work'
-          ? 'work'
-          : ['books', 'chest', 'storage'].includes(role)
-            ? 'storage'
-            : 'rest';
+        role === 'dining'
+          ? 'dining'
+          : role === 'work'
+            ? 'work'
+            : ['books', 'chest', 'storage'].includes(role)
+              ? 'storage'
+              : 'rest';
       if (
         manual.some((z) => z.usage !== usage && coverage(z.boundary, f) > 1e-5)
       )
@@ -222,7 +233,12 @@ export function generateLivingRoom(request: LivingRequest): Result {
     return fail('Немає придатної стіни або кута для місць відпочинку.');
   const tasks: Role[] = [];
   for (const role of roles) {
-    if (role === 'sofa') continue;
+    if (
+      role === 'sofa' ||
+      (counts[role] === undefined &&
+        !['coffee', 'tv', 'dining', 'lounge'].includes(role))
+    )
+      continue;
     const count = counts[role] ?? limits[role];
     const n = ofRole(kept, role).length;
     for (let i = role === primary ? Math.max(n, 1) : n; i < count; i++)
@@ -238,9 +254,34 @@ export function generateLivingRoom(request: LivingRequest): Result {
         counts[role] !== undefined ? 0 : tasks.indexOf(role) === i ? 1 : 2,
     }))
     .sort((a, b) => a.priority - b.priority);
+  const routes = directRoutes(face, scene, passage);
   const choices = new Map<number, Furniture[][]>();
   for (const { role, index } of ordered) {
-    if (role === 'tv' || role === 'coffee') continue;
+    if (['tv', 'coffee', 'lounge', 'pouf'].includes(role)) continue;
+    if (role === 'dining') {
+      choices.set(
+        index,
+        diningGroups(
+          bounds,
+          room.floorId,
+          (i) => id('dining', i),
+          passage,
+          counts.dining === undefined,
+        )
+          .filter((batch) => fits([], batch, role))
+          .map((batch) => ({
+            batch,
+            blocked: routes.filter((path) =>
+              batch.some((f) => overlaps(f, path)),
+            ).length,
+          }))
+          .sort(
+            (a, b) => b.batch.length - a.batch.length || a.blocked - b.blocked,
+          )
+          .map((o) => o.batch),
+      );
+      continue;
+    }
     const options = alongWalls(runs, id(role, index + 1), models[role]).map(
       (f) => {
         if (role !== 'work') return [f];
@@ -261,13 +302,100 @@ export function generateLivingRoom(request: LivingRequest): Result {
     checkLimit = 550;
   const required = ordered.filter((t) => t.priority === 0).length;
   const explore = (main: Furniture) => {
+    const axis = viewingAxis(main);
     const options = ordered.map(({ role, index }) => {
       if (role === 'coffee')
         return tables(main, id(role), passage).map((f) => [f]);
       if (role === 'tv')
-        return alongWalls(runs, id(role), models.tv, main).map((f) => [f]);
-      return choices.get(index) ?? [];
+        return televisions(main, id(role), runs).map((f) => [f]);
+      if (role === 'lounge' || role === 'pouf')
+        return [-1, 1].flatMap((side) =>
+          [190, 145, 220].map((y) => [
+            make(
+              id(role, index + 1),
+              role,
+              axis,
+              side * (axis.width / 2 + 50),
+              y,
+              side === 1 ? 90 : 270,
+            ),
+          ]),
+        );
+      const choicesForRole = choices.get(index) ?? [];
+      if (role === 'dining' || role === 'work') return choicesForRole;
+      const adjacent = models[role].flatMap((model) =>
+        [-1, 1].map((side) => {
+          const f = make(id(role, index + 1), model, main, 0, 0);
+          const item = make(
+            f.id,
+            model,
+            main,
+            (side * (main.width + f.width)) / 2,
+            (f.depth - main.depth) / 2,
+          );
+          return [item];
+        }),
+      );
+      return [...adjacent, ...choicesForRole];
     });
+
+    const rows = wallRows(
+      runs,
+      main,
+      [
+        ...(['books', 'storage', 'chest'] as const)
+          .filter((role) => counts[role] === undefined)
+          .map((role) => ({
+            models: models[role].filter((model) => model !== 'single'),
+            limit: limits[role] - ofRole(kept, role).length,
+          })),
+      ],
+      (i) => id('row', i),
+    );
+    const compatibleGroups = (items: Furniture[]) => {
+      const work = items.filter(
+        (f) => f.catalogId.startsWith('desk') || f.catalogId === 'office',
+      );
+      const rest = items.filter(
+        (f) =>
+          f === main ||
+          ['tv', 'coffee', 'lounge', 'pouf'].includes(f.catalogId),
+      );
+      if (
+        work.some((w) =>
+          rest.some(
+            (f) =>
+              (!kept.includes(w) || !kept.includes(f)) &&
+              overlaps(f, { ...w, width: w.width + 120, depth: w.depth + 120 }),
+          ),
+        )
+      )
+        return false;
+      const screen = ofRole(items, 'tv')[0];
+      if (!screen) return true;
+      const target = relative(axis, screen);
+      const gap = target.y - (axis.depth + screen.depth) / 2;
+      if (
+        Math.abs(target.x) > 1 ||
+        gap < 180 ||
+        gap > 321 ||
+        (screen.rotation - axis.rotation + 360) % 360 !== 180
+      )
+        return false;
+      const view = {
+        ...localPoint(axis, 0, (axis.depth + gap) / 2),
+        rotation: axis.rotation,
+        width: Math.min(screen.width, axis.width),
+        depth: gap,
+      };
+      return items.every(
+        (f) =>
+          f === main ||
+          f === screen ||
+          f.catalogId === 'coffee' ||
+          !overlaps(f, view),
+      );
+    };
     let attempts = 0,
       visits = 0;
     const exhausted = () =>
@@ -280,6 +408,7 @@ export function generateLivingRoom(request: LivingRequest): Result {
       added: Furniture[],
       changed = true,
     ): boolean => {
+      if (changed && !compatibleGroups([...kept, ...added])) return false;
       if (changed && step >= required && roomDoors.length) {
         checks++;
         visits++;
@@ -294,16 +423,40 @@ export function generateLivingRoom(request: LivingRequest): Result {
       }
       if (step === ordered.length || exhausted()) {
         if (step < required) return false;
+
+        let completeRow = false;
+        for (const row of rows) {
+          if (row.length) {
+            if (
+              !fits(added, row, 'storage') ||
+              !compatibleGroups([...kept, ...added, ...row])
+            )
+              continue;
+            if (
+              roomDoors.length &&
+              (++checks > checkLimit ||
+                checkAccess(walls, openings, passage, [
+                  ...fixed,
+                  ...added,
+                  ...row,
+                ]) !== connected)
+            )
+              continue;
+            added = [...added, ...row];
+          }
+          completeRow = true;
+          break;
+        }
         const all = [...kept, ...added];
         const skipped = roles
           .filter(
             (role) =>
-              role !== 'sofa' &&
+              ['tv', 'coffee', 'dining'].includes(role) &&
               counts[role] === undefined &&
               !ofRole(all, role).length,
           )
           .map((r) => labels[r]);
-        const ranking = rank(all, face, scene);
+        const ranking = rank(all, face, scene, completeRow, routes);
         const signature =
           [
             main.rotation,
@@ -356,7 +509,9 @@ export function generateLivingRoom(request: LivingRequest): Result {
       l.items.some((f) => f.catalogId === 'sofa-sectional');
     const alternative = ranked.find(
       (l) =>
-        l.functions === layouts[0].functions && shape(l) !== shape(layouts[0]),
+        l.priority === layouts[0].priority &&
+        l.functions === layouts[0].functions &&
+        shape(l) !== shape(layouts[0]),
     );
     if (alternative && !layouts.includes(alternative)) layouts[2] = alternative;
   }

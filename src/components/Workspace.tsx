@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
+  WandSparkles,
   Hand,
   DoorOpen,
   PanelTop,
@@ -61,6 +62,9 @@ import {
   type OpeningType,
 } from '../editor/openings';
 
+import { useGenerator } from '../generator/useGenerator';
+import { GeneratorPanel } from './GeneratorPanel';
+import { LivingZones } from './LivingZones';
 import { Catalog } from './Catalog';
 import { FurnitureControls, FurnitureLayer } from './Furniture';
 import { createFurniture, type Product } from '../editor/catalog';
@@ -77,12 +81,15 @@ import {
   views,
   painted,
   zoneNames,
+  roomFor,
+  rectangle,
+  containsZone,
   type Room,
   type View,
 } from '../editor/zones';
 import { useZones } from '../editor/useZones';
 import { roomAt } from '../editor/furniture';
-import { roomFor, zoneSnap } from '../editor/zones';
+import { zoneSnap } from '../editor/zones';
 
 function Dimensions({
   project,
@@ -155,7 +162,14 @@ function Dimensions({
 }
 
 type Tool =
-  OpeningType | 'zone' | 'paint' | 'furniture' | 'wall' | 'room' | null;
+  | OpeningType
+  | 'generate'
+  | 'zone'
+  | 'paint'
+  | 'furniture'
+  | 'wall'
+  | 'room'
+  | null;
 type Gesture = {
   id: number;
   start: Point;
@@ -194,6 +208,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
     history,
   } = usePlan(initial);
   const [tool, setTool] = useState<Tool>(null);
+  const generator = useGenerator(state, clearance);
+  const generating = tool === 'generate';
+  const [bounds, setBounds] = useState<readonly Point[]>();
+  const visible = generating ? generator.preview : undefined;
+  const shown = visible?.scene ?? scene;
+  const shownRooms = visible?.rooms ?? rooms;
+  const selection = bounds ?? generator.target.selection;
   const [catalogFolded, setCatalogFolded] = useState(false);
   const [product, setProduct] = useState<Product>();
   const [mirrored, setMirrored] = useState(false);
@@ -250,14 +271,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
   const [access, setAccess] = useState(false);
   const [sliding, setSliding] = useState<Opening | null>(null);
   const openingTool =
-    tool &&
-    tool !== 'zone' &&
-    tool !== 'paint' &&
-    tool !== 'furniture' &&
-    tool !== 'wall' &&
-    tool !== 'room'
-      ? tool
-      : null;
+    tool === 'door' || tool === 'window' || tool === 'passage' ? tool : null;
   const [frame, setFrame] = useState(() => frameOf(initial));
   const [style, setStyle] = useState(partition);
   const [start, setStart] = useState<Point | null>(null);
@@ -273,7 +287,8 @@ export default function Workspace({ project: initial }: { project: Project }) {
   const [snap, setSnap] = useState(true);
   const [pointer, setPointer] = useState<Point | null>(null);
 
-  const panCanvas = space || (furnishing && !product);
+  const panCanvas =
+    space || (generating && !generator.drawing) || (furnishing && !product);
   const dotMode = !tool && select && hand;
   const { width, depth } = frame;
   const scale =
@@ -352,6 +367,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     if (e.isPrimary) setPointer(local(e));
   }
   function cancel() {
+    setBounds(undefined);
     drag.current = null;
     zoneEdit.reset();
     setMoving([]);
@@ -363,6 +379,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
   function choose(next: Tool) {
     cancel();
     setTool(next);
+    if (next === 'generate') {
+      const roomId =
+        item?.kind === 'room'
+          ? item.id
+          : (zone?.roomId ?? (rooms.length === 1 ? rooms[0].id : ''));
+      generator.start({ roomId, selection: zone?.boundary });
+    } else if (generating) generator.reset();
     setListing(false);
     if (next === 'zone') {
       if (zoneEdit.polygon) zoneEdit.toggleShape();
@@ -378,6 +401,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
     setSelected(null);
   }
   function travel(type: 'undo' | 'redo') {
+    if (generating) choose(null);
     cancel();
     history(type);
   }
@@ -439,6 +463,31 @@ export default function Workspace({ project: initial }: { project: Project }) {
   function motion(action: Gesture, p: Point, finish: boolean) {
     const dx = p.x - action.start.x,
       dy = p.y - action.start.y;
+    if (generating) {
+      const drawing = action.mode === 'draw';
+      if (drawing) {
+        const points = rectangle(
+          zonePoint(action.start, p),
+          zonePoint(p, action.start),
+        );
+        if (!finish) {
+          setBounds(points);
+          return;
+        }
+        setBounds(undefined);
+        const face = scene.faces.find((f) => containsZone(f, points));
+        const room = face && roomFor(face, rooms);
+        if (room) generator.select({ roomId: room.id, selection: points });
+        else setError('Виділіть ділянку в межах однієї кімнати.');
+        return;
+      }
+      if (finish && !generator.layout && Math.hypot(dx, dy) < 4) {
+        const face = roomAt(toPlan(p, origin, scale, false), scene.faces);
+        const room = face && roomFor(face, rooms);
+        if (room) generator.select({ roomId: room.id });
+        return;
+      }
+    }
     if (action.mode === 'draw' && zoning) {
       if (finish && !zoneEdit.polygon && Math.hypot(dx, dy) < 4) {
         choose(null);
@@ -679,6 +728,7 @@ export default function Workspace({ project: initial }: { project: Project }) {
       if (e.code === 'Space') setSpace(false);
     }
     function reset() {
+      setBounds(undefined);
       setSpace(false);
       drag.current = null;
       setMoving([]);
@@ -704,7 +754,32 @@ export default function Workspace({ project: initial }: { project: Project }) {
   return (
     <>
       <main className={s.workspace}>
-        <aside className={s.tools}>
+        {generating && (
+          <aside className={s.tools + ' ' + s.generator}>
+            <GeneratorPanel
+              clearError={() => setError('')}
+              g={generator}
+              rooms={rooms}
+              close={() => choose(null)}
+              error={error}
+              apply={() => {
+                if (
+                  visible &&
+                  commit(
+                    visible.changes,
+                    'План змінився або варіант недоступний. Повторіть пошук.',
+                    visible.revision,
+                  )
+                ) {
+                  setClearance(generator.options.passage ?? clearance);
+                  choose(null);
+                  setSelect(true);
+                }
+              }}
+            />
+          </aside>
+        )}
+        <aside className={s.tools} hidden={generating}>
           <div className={s.group} role="group" aria-label="Навігація">
             <button
               className={s.control}
@@ -840,6 +915,13 @@ export default function Workspace({ project: initial }: { project: Project }) {
               Список
             </button>
           </div>
+          <button
+            className={s.control + ' ' + s.generate}
+            onClick={() => choose('generate')}
+          >
+            <WandSparkles size={17} />
+            Генерація вітальні
+          </button>
           <div className={s.actions}>
             <button
               className={s.control}
@@ -1209,12 +1291,17 @@ export default function Workspace({ project: initial }: { project: Project }) {
               <PlanDrawing
                 gaps={gaps}
                 view={view}
-                scene={scene}
-                rooms={rooms}
-                selected={selected}
+                scene={shown}
+                rooms={shownRooms}
+                selected={
+                  generating && !generator.layout
+                    ? generator.target.roomId
+                    : selected
+                }
                 scale={scale}
                 preview={preview}
                 guide={
+                  !generating &&
                   !zoning &&
                   !painting &&
                   !clean &&
@@ -1226,11 +1313,12 @@ export default function Workspace({ project: initial }: { project: Project }) {
                     : null
                 }
               />
+              {view === 'zones' && <LivingZones scene={shown} scale={scale} />}
               {view === 'zones' && (
                 <ZoneLayer
-                  furniture={scene.items}
+                  furniture={shown.items}
                   zones={zones}
-                  rooms={rooms}
+                  rooms={shownRooms}
                   scale={scale}
                   selected={selected}
                   draft={
@@ -1251,11 +1339,24 @@ export default function Workspace({ project: initial }: { project: Project }) {
                 />
               ))}
               <FurnitureLayer
-                scene={scene}
+                scene={shown}
                 scale={scale}
                 selected={selected}
                 draft={draft}
               />
+              {generating && !generator.layout && selection && (
+                <polygon
+                  points={selection
+                    .map((p) => p.x * scale + ',' + p.y * scale)
+                    .join(' ')}
+                  stroke="var(--highlight)"
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  fill="var(--highlight)"
+                  fillOpacity={0.1}
+                  pointerEvents="none"
+                />
+              )}
               {zoning && <Vertices points={zoneEdit.vertices} scale={scale} />}
               {zone && !zone.locked && (
                 <Vertices

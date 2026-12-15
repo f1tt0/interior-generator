@@ -75,14 +75,15 @@ export function usePlan(initial: Project) {
   const item = project.objects.find((o) => o.id === selected);
   const wall = walls.find((w) => w.id === selected);
   function commit(
-    changes: Change[],
+    changes: readonly Change[],
     failure = 'Перевірте розміри та блокування суміжних об’єктів.',
+    revision?: number,
   ) {
     if (!changes.length) {
       setError('');
       return true;
     }
-    const next = editorReducer(state, { type: 'commit', changes });
+    const next = editorReducer(state, { type: 'commit', changes, revision });
     if (next === state) {
       setError(failure);
       return false;
