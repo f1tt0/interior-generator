@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEditor, editorReducer } from './history';
 import type { Change, PlanObject, Project } from './model';
 
-const floorId = 'ground';
-const base = { floorId, locked: false };
+const base = { locked: false };
 const node = (id: string, x: number, y: number) => ({
   ...base,
   kind: 'node' as const,
@@ -28,10 +27,6 @@ const plan: Project = {
   id: 'home',
   kind: 'house',
   name: 'Будинок',
-  floors: [
-    { id: floorId, name: '1' },
-    { id: 'upper', name: '2' },
-  ],
   objects: [
     node('a', 0, 0),
     node('b', 400, 0),
@@ -120,27 +115,6 @@ describe('editor history', () => {
     expect(editorReducer(built, { type: 'undo' }).project).toEqual(
       empty.project,
     );
-  });
-
-  it('accepts a shared staircase only between two existing, distinct floors', () => {
-    const stairs = {
-      id: 'stairs',
-      kind: 'stairs',
-      locked: false,
-      lowerFloorId: floorId,
-      upperFloorId: 'upper',
-      x: 100,
-      y: 100,
-      width: 100,
-      depth: 300,
-      rotation: 0,
-    } as const;
-    expect(commit([{ type: 'add', object: stairs }]).revision).toBe(1);
-    for (const upperFloorId of [floorId, 'missing']) {
-      expect(
-        commit([{ type: 'add', object: { ...stairs, upperFloorId } }]),
-      ).toBe(initial);
-    }
   });
 
   it('rejects furniture linked to a zone in another room', () => {
@@ -237,11 +211,8 @@ describe('editor history', () => {
       }),
     ).toBe(locked);
   });
-  it('rejects dangling links, wrong floors, duplicate IDs and invalid lengths', () => {
+  it('rejects dangling links, duplicate IDs and invalid lengths', () => {
     expect(commit([{ type: 'remove', id: 'be' }])).toBe(initial);
-    expect(
-      commit([{ type: 'add', object: { ...sofa, floorId: 'upper' } }]),
-    ).toBe(initial);
     expect(commit([{ type: 'add', object: node('a', 20, 20) }])).toBe(initial);
     expect(commit([{ type: 'replace', object: node('e', 400, 120) }])).toBe(
       initial,

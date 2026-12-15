@@ -38,7 +38,7 @@ it('allows concave boundaries and rejects self-intersections', () => {
 });
 it('colors only the chosen instance, respects locks and restores the original', () => {
   const first = {
-    ...createFurniture(catalog[0], 'floor-1', { x: 100, y: 100 }),
+    ...createFurniture(catalog[0], { x: 100, y: 100 }),
     id: 'one',
   };
   const second = { ...first, id: 'two', locked: true };

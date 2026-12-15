@@ -1,5 +1,47 @@
 [
   {
+    "id": "rug-toilet",
+    "name": "Килимок для туалету",
+    "category": "rugs",
+    "icon": "rug-toilet",
+    "width": 60,
+    "depth": 50,
+    "clearance": 0,
+    "rooms": ["bathroom"],
+    "zones": ["washing"],
+    "placement": "center",
+    "tier": "decor",
+    "rotations": [0, 90, 180, 270]
+  },
+  {
+    "id": "rug-entry",
+    "name": "Вхідний килимок",
+    "category": "rugs",
+    "icon": "rug-entry",
+    "width": 80,
+    "depth": 50,
+    "clearance": 0,
+    "rooms": ["hall"],
+    "zones": ["storage"],
+    "placement": "center",
+    "tier": "decor",
+    "rotations": [0, 90, 180, 270]
+  },
+  {
+    "id": "rug-feet",
+    "name": "Килимок для ніг",
+    "category": "rugs",
+    "icon": "rug-feet",
+    "width": 120,
+    "depth": 60,
+    "clearance": 0,
+    "rooms": ["bedroom", "living"],
+    "zones": ["sleep", "rest"],
+    "placement": "center",
+    "tier": "decor",
+    "rotations": [0, 90, 180, 270]
+  },
+  {
     "id": "dining-4",
     "name": "Обідній на 4",
     "category": "tables",
@@ -162,7 +204,7 @@
     "depth": 40,
     "clearance": 55,
     "rooms": ["bedroom"],
-    "zones": ["storage"],
+    "zones": ["storage", "sleep"],
     "placement": "wall",
     "tier": "basic",
     "rotations": [0, 90, 180, 270]
@@ -502,6 +544,34 @@
     "zones": ["washing"],
     "placement": "corner",
     "tier": "basic",
+    "rotations": [0, 90, 180, 270]
+  },
+  {
+    "id": "washer",
+    "name": "Пральна машина",
+    "category": "bath",
+    "icon": "washer",
+    "width": 60,
+    "depth": 60,
+    "clearance": 80,
+    "rooms": ["bathroom"],
+    "zones": ["washing"],
+    "placement": "wall",
+    "tier": "extra",
+    "rotations": [0, 90, 180, 270]
+  },
+  {
+    "id": "dishwasher",
+    "name": "Посудомийна машина",
+    "category": "kitchen",
+    "icon": "dishwasher",
+    "width": 60,
+    "depth": 60,
+    "clearance": 80,
+    "rooms": ["kitchen"],
+    "zones": ["cooking"],
+    "placement": "wall",
+    "tier": "extra",
     "rotations": [0, 90, 180, 270]
   }
 ]

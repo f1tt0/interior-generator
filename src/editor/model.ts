@@ -1,21 +1,19 @@
-import type { RoomType, Rotation, ZoneType } from '../types';
+import type { RoomType, ZoneType } from '../types';
 
 // Координати та розміри плану — цілі сантиметри, незалежно від масштабу SVG.
 export type Point = Readonly<{ x: number; y: number }>;
-export type Floor = Readonly<{ id: string; name: string }>;
-type OnFloor = { floorId: string };
 type Footprint = Point & { width: number; depth: number };
 
 type Geometry =
-  | (OnFloor & Point & { kind: 'node' })
-  | (OnFloor & {
+  | (Point & { kind: 'node' })
+  | {
       kind: 'wall';
       startId: string;
       endId: string;
       thickness: number;
       loadBearing: boolean;
-    })
-  | (OnFloor & {
+    }
+  | {
       kind: 'opening';
       wallId: string;
       offset: number;
@@ -23,38 +21,36 @@ type Geometry =
       type: 'door' | 'window' | 'passage';
       hinge?: 'start' | 'end';
       side?: 1 | -1;
-    })
-  | (OnFloor & {
+    }
+  | {
       kind: 'room';
       name?: string;
       floorMaterial?: 'parquet' | 'tile' | 'laminate';
       floorColor?: string;
-      usage: RoomType | 'bathroom' | 'hall' | 'other';
+      usage: RoomType | 'wc' | 'bathroom' | 'hall' | 'other';
       wallIds: readonly string[];
-    })
-  | (OnFloor & {
+    }
+  | {
       kind: 'zone';
       roomId: string;
       usage: ZoneType;
       boundary: readonly Point[];
-    })
-  | (OnFloor &
-      Footprint & {
-        kind: 'furniture';
-        // x і y задають центр. Кут у градусах за годинниковою стрілкою.
-        rotation: number;
-        catalogId: string;
-        mirrored?: boolean;
-        generated?: 'living';
-        color?: string;
-        roomId?: string;
-        zoneId?: string;
-      })
+    }
   | (Footprint & {
-      kind: 'stairs';
-      rotation: Rotation;
-      lowerFloorId: string;
-      upperFloorId: string;
+      kind: 'furniture';
+      // x і y задають центр. Кут у градусах за годинниковою стрілкою.
+      rotation: number;
+      catalogId: string;
+      mirrored?: boolean;
+      generated?: 'living' | 'interior';
+      color?: string;
+      roomId?: string;
+      zoneId?: string;
+    })
+  | (Point & {
+      kind: 'utility';
+      network: 'power' | 'cold' | 'hot' | 'drain';
+      end?: Point;
     });
 
 export type PlanObject = Readonly<Geometry & { id: string; locked: boolean }>;
@@ -63,7 +59,7 @@ export type Project = Readonly<{
   name: string;
   kind: 'house' | 'apartment' | 'empty';
   site?: Readonly<{ width: number; depth: number }>;
-  floors: readonly Floor[];
+
   objects: readonly PlanObject[];
 }>;
 

@@ -45,7 +45,7 @@ export function useZones(
           object: {
             kind: 'zone',
             roomId: room.id,
-            floorId: room.floorId,
+
             locked: false,
             id,
             boundary,

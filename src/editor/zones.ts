@@ -12,7 +12,12 @@ export const zoneNames = {
   storage: 'Зберігання',
   washing: 'Гігієна',
 };
-export const views = { rooms: 'Кімнати', zones: 'Зони', finish: 'Чистовий' };
+export const views = {
+  rooms: 'Кімнати',
+  zones: 'Зони',
+  finish: 'Чистовий',
+  utilities: 'Мережі',
+};
 export type View = keyof typeof views;
 export const materials = {
   parquet: 'Паркет',

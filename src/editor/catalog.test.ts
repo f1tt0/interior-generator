@@ -10,22 +10,22 @@ it('has unique, usable catalog entries in every category', () => {
     new Set(Object.keys(categories)),
   );
   for (const p of catalog) {
-    expect(
-      [p.width, p.depth, p.clearance].every(
-        (n) => Number.isInteger(n) && n > 0,
-      ),
-    ).toBe(true);
+    expect([p.width, p.depth].every((n) => Number.isInteger(n) && n > 0)).toBe(
+      true,
+    );
+    if (p.category === 'rugs') expect(p.clearance).toBe(0);
+    else expect(Number.isInteger(p.clearance) && p.clearance > 0).toBe(true);
     expect(p.rotations).toEqual([0, 90, 180, 270]);
     expect(p.zones.every((z) => z in zoneNames)).toBe(true);
     expect(p.rooms.length).toBeGreaterThan(0);
-    expect(product(createFurniture(p, 'floor-1', { x: 0, y: 0 }))).toBe(p);
+    expect(product(createFurniture(p, { x: 0, y: 0 }))).toBe(p);
   }
 });
 it('keeps desk seating accessible while still checking unrelated obstacles', () => {
   const item = (id: string, y: number, rotation = 0) => ({
     ...createFurniture(
       catalog.find((p) => p.id === id)!,
-      'floor-1',
+
       { x: 400, y },
       rotation,
     ),
@@ -44,7 +44,7 @@ it('keeps desk seating accessible while still checking unrelated obstacles', () 
             kind: 'opening',
             id: 'd',
             type: 'passage',
-            floorId: 'floor-1',
+
             locked: false,
             wallId: 'wall-0',
             offset: 100,

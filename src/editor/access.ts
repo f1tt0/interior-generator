@@ -9,7 +9,7 @@ import {
   type Furniture,
   type Rect,
 } from './furniture';
-import { product } from './catalog';
+import { isRug, product } from './catalog';
 import { regions, type Segment } from './rooms';
 import { at, along, type Opening } from './openings';
 import type { Point } from './model';
@@ -64,7 +64,10 @@ export function blockedFront(
     return (
       items.some(
         (other) =>
-          other.id !== f.id && overlaps(space, other) && !companion(f, other),
+          other.id !== f.id &&
+          !isRug(other) &&
+          overlaps(space, other) &&
+          !companion(f, other),
       ) || walls.some((w) => overlaps(space, wallBox(w)))
     );
   });
@@ -77,16 +80,46 @@ export function frontWarning(items: Furniture[], walls: Segment[]) {
   return '';
 }
 
+export type WalkRoute = {
+  kind: 'door' | 'item' | 'room';
+  target: Point;
+  path: Point[];
+};
+export function walkingRoutes(
+  walls: Segment[],
+  openings: Opening[],
+  width: number,
+  items: Furniture[],
+) {
+  const routes: WalkRoute[] = [];
+  const message = checkAccess(walls, openings, width, items, routes);
+  return { message, routes };
+}
+
 export function checkAccess(
   walls: Segment[],
   openings: Opening[],
   width: number,
-  items: Furniture[] = [],
+  allItems: Furniture[] = [],
+  routes?: WalkRoute[],
 ) {
+  const items = allItems.filter((f) => !isRug(f));
   const portals = openings.filter((o) => o.type !== 'window');
   if (!portals.length) return 'Додайте двері або проріз.';
-  if (portals.some((o) => o.width < width))
+  const narrow = portals.filter((o) => o.width < width);
+  if (narrow.length) {
+    if (routes)
+      for (const o of narrow) {
+        const wall = walls.find((w) => w.id === o.wallId);
+        if (wall)
+          routes.push({
+            kind: 'door',
+            target: at(wall, o.offset + o.width / 2),
+            path: [],
+          });
+      }
     return 'Ширина отвору менша за потрібний прохід.';
+  }
   const faces = regions(walls);
   if (!faces.length) return 'Спочатку замкніть контур кімнати.';
   const floor = faces.flatMap((f) =>
@@ -97,7 +130,7 @@ export function checkAccess(
   for (const w of walls) {
     const r = w.thickness / 2;
     const section = (a: number, b: number) => box(at(w, a, -r), at(w, b, r));
-    let start = -r;
+    let start = -(w.capA ?? r);
     for (const o of portals
       .filter((o) => o.wallId === w.id)
       .sort((a, b) => a.offset - b.offset)) {
@@ -106,7 +139,7 @@ export function checkAccess(
       floor.push(section(o.offset, start));
       targets.push(at(w, o.offset + o.width / 2));
     }
-    solid.push(section(start, along(w, w.b) + r));
+    solid.push(section(start, along(w, w.b) + (w.capB ?? r)));
   }
   const radius = width / 2;
   // Для меблів під довільним кутом перевіряємо всю смугу руху між вузлами.
@@ -164,6 +197,9 @@ export function checkAccess(
     [
       ...new Set([
         ...[...targets, ...approach, ...extra].map((p) => p[key]),
+        ...(routes && targets.length === 1 && !approach.length
+          ? faces.map((f) => f.label[key])
+          : []),
         ...blocked.flatMap((b) =>
           key === 'x' ? [b.left, b.right] : [b.top, b.bottom],
         ),
@@ -183,6 +219,7 @@ export function checkAccess(
     y: ys[Math.floor(i / xs.length)],
   });
   const index = (p: Point) => ys.indexOf(p.y) * xs.length + xs.indexOf(p.x);
+  const parents = routes ? new Map<number, number>() : undefined;
   const visited = new Set<number>(),
     queue: number[] = [];
   if (free(targets[0]) && !crosses(targets[0], targets[0])) {
@@ -218,8 +255,43 @@ export function checkAccess(
         !free({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
       )
         continue;
+      parents?.set(next, current);
       visited.add(next);
       queue.push(next);
+    }
+  }
+  if (routes && parents) {
+    const trace = (target: Point, kind: WalkRoute['kind']) => {
+      const path: Point[] = [];
+      let k: number | undefined = index(target);
+      if (visited.has(k))
+        while (k !== undefined) {
+          const p = point(k);
+          const a = path.at(-2),
+            b = path.at(-1);
+          if (
+            a &&
+            b &&
+            ((a.x === b.x && b.x === p.x) || (a.y === b.y && b.y === p.y))
+          )
+            path.pop();
+          path.push(p);
+          k = parents.get(k);
+        }
+      routes.push({ target, kind, path: path.reverse() });
+    };
+    for (const door of targets) trace(door, 'door');
+    for (const p of approach) trace(p, 'item');
+    // Для порожньої кімнати з одним входом ведемо до доступної точки біля центру.
+    if (targets.length === 1 && !approach.length && queue.length) {
+      const label =
+        faces.find((f) => f.wallIds.includes(portals[0].wallId))?.label ??
+        faces[0].label;
+      const distance = (p: Point) => Math.hypot(p.x - label.x, p.y - label.y);
+      trace(
+        queue.map(point).reduce((a, b) => (distance(a) < distance(b) ? a : b)),
+        'room',
+      );
     }
   }
   if (targets.some((p) => !visited.has(index(p))))

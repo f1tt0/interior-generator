@@ -1,4 +1,7 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { walkingRoutes } from '../editor/access';
+import { Utilities } from './Utilities';
+import { networks, type Network, type Utility } from '../editor/utilities';
+import { useMemo, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   WandSparkles,
   Hand,
@@ -46,6 +49,7 @@ import type { Segment } from '../editor/rooms';
 
 import {
   AccessPanel,
+  WalkPaths,
   DoorWidthHint,
   OpeningInspector,
   OpeningSymbol,
@@ -163,6 +167,7 @@ function Dimensions({
 
 type Tool =
   | OpeningType
+  | 'utility'
   | 'generate'
   | 'zone'
   | 'paint'
@@ -239,10 +244,12 @@ export default function Workspace({
   const [material, setMaterial] = useState<Room['floorMaterial']>('parquet');
   const painting = tool === 'paint',
     zoning = tool === 'zone';
+  const [network, setNetwork] = useState<Network>('power');
+  const [hidden, setHidden] = useState<Network[]>([]);
+  const [trace, setTrace] = useState<Utility>();
+  const utility = item?.kind === 'utility' ? item : null;
   const zone = item?.kind === 'zone' ? item : null;
-  const zones = project.objects
-    .filter((o) => o.kind === 'zone')
-    .filter((o) => o.floorId === project.floors[0].id);
+  const zones = project.objects.filter((o) => o.kind === 'zone');
   const zoneEdit = useZones(scene.faces, rooms, commit, setError, (id) => {
     setSelected(id);
     setTool(null);
@@ -267,15 +274,24 @@ export default function Workspace({
     if (JSON.stringify(target) !== JSON.stringify(object))
       commit([{ type: 'replace', object }]);
   }
-  const deleteLabel = zone
-    ? 'Видалити зону'
-    : current
-      ? 'Видалити предмет'
-      : opening
-        ? 'Видалити отвір'
-        : 'Видалити стіну';
+  const deleteLabel = utility
+    ? 'Видалити підключення'
+    : zone
+      ? 'Видалити зону'
+      : current
+        ? 'Видалити предмет'
+        : opening
+          ? 'Видалити отвір'
+          : 'Видалити стіну';
   const [sizes, setSizes] = useState(widths);
   const [access, setAccess] = useState(false);
+  const paths = useMemo(
+    () =>
+      access
+        ? walkingRoutes(scene.walls, scene.openings, clearance, scene.items)
+        : null,
+    [access, scene, clearance],
+  );
   const [sliding, setSliding] = useState<Opening | null>(null);
   const openingTool =
     tool === 'door' || tool === 'window' || tool === 'passage' ? tool : null;
@@ -326,14 +342,13 @@ export default function Workspace({
       width,
       offset,
       wallId: host.id,
-      floorId: project.floors[0].id,
     };
   }
   function place(p: Point) {
     if (!furnishing || !product) return null;
     const f = createFurniture(
       product,
-      project.floors[0].id,
+
       toPlan(p, origin, scale, snap),
       angle,
     );
@@ -374,6 +389,7 @@ export default function Workspace({
     if (e.isPrimary) setPointer(local(e));
   }
   function cancel() {
+    setTrace(undefined);
     setBounds(undefined);
     drag.current = null;
     zoneEdit.reset();
@@ -386,6 +402,7 @@ export default function Workspace({
   function choose(next: Tool) {
     cancel();
     setTool(next);
+    if (next === 'utility') setView('utilities');
     if (next === 'generate') {
       const roomId =
         item?.kind === 'room'
@@ -424,7 +441,7 @@ export default function Workspace({
       : tool
         ? 'draw'
         : pick &&
-            (wall || opening || current || zone) &&
+            (wall || opening || current || zone || utility) &&
             hit === selected &&
             !item?.locked
           ? 'move'
@@ -470,6 +487,54 @@ export default function Workspace({
   function motion(action: Gesture, p: Point, finish: boolean) {
     const dx = p.x - action.start.x,
       dy = p.y - action.start.y;
+    if (action.mode === 'draw' && tool === 'utility') {
+      const a = planPoint(action.start),
+        b = planPoint(p);
+      const line: Utility = {
+        ...a,
+        kind: 'utility',
+        network,
+        locked: false,
+        id: 'draft',
+        end:
+          Math.hypot(dx, dy) > 4 && (a.x !== b.x || a.y !== b.y)
+            ? b
+            : undefined,
+      };
+      if (!finish) setTrace(line);
+      else {
+        setTrace(undefined);
+        setHidden(hidden.filter((n) => n !== network));
+        commit([
+          {
+            type: 'add',
+            object: {
+              ...line,
+              id: crypto.getRandomValues(new Uint32Array(3)).join('-'),
+            },
+          },
+        ]);
+      }
+      return;
+    }
+    if (action.mode === 'move' && utility) {
+      const step = snap ? 10 : 1;
+      const move = (v: Point) => ({
+        x: v.x + Math.round(dx / scale / step) * step,
+        y: v.y + Math.round(dy / scale / step) * step,
+      });
+      const next = {
+        ...utility,
+        ...move(utility),
+        end: utility.end && move(utility.end),
+      };
+      if (!finish) setTrace(next);
+      else {
+        setTrace(undefined);
+        if (dx || dy) commit([{ type: 'replace', object: next }]);
+      }
+      return;
+    }
     if (generating) {
       const drawing = action.mode === 'draw';
       if (drawing) {
@@ -647,10 +712,15 @@ export default function Workspace({
     if (finish) {
       setMoving([]);
       update(lines);
-    } else
+    } else {
+      const previous = new Map(walls.map((w) => [w.id, w]));
       setMoving(
-        lines.filter((l, i) => l.a !== walls[i].a || l.b !== walls[i].b),
+        lines.filter((l) => {
+          const old = previous.get(l.id);
+          return !old || l.a !== old.a || l.b !== old.b;
+        }),
       );
+    }
   }
   const shortcut = useEffectEvent((e: KeyboardEvent) => {
     if (e.code === 'Escape') {
@@ -680,7 +750,7 @@ export default function Workspace({
       return;
     }
     if (e.code === 'Delete' || e.code === 'Backspace') {
-      if (wall || opening || current || zone) {
+      if (wall || opening || current || zone || utility) {
         e.preventDefault();
         remove();
       }
@@ -737,6 +807,7 @@ export default function Workspace({
     }
     function reset() {
       setBounds(undefined);
+      setTrace(undefined);
       setSpace(false);
       drag.current = null;
       setMoving([]);
@@ -925,10 +996,17 @@ export default function Workspace({
           </div>
           <button
             className={s.control + ' ' + s.generate}
+            aria-pressed={tool === 'utility'}
+            onClick={() => choose(tool === 'utility' ? null : 'utility')}
+          >
+            Комунікації
+          </button>
+          <button
+            className={s.control + ' ' + s.generate}
             onClick={() => choose('generate')}
           >
             <WandSparkles size={17} />
-            Генерація вітальні
+            Генерація інтер’єру
           </button>
           <div className={s.actions}>
             <button
@@ -961,7 +1039,7 @@ export default function Workspace({
                 {item.locked ? <Lock size={17} /> : <Unlock size={17} />}
               </button>
             )}
-            {(wall || opening || current || zone) && (
+            {(wall || opening || current || zone || utility) && (
               <button
                 className={s.control}
                 title={deleteLabel}
@@ -991,7 +1069,61 @@ export default function Workspace({
               }}
             />
           )}
-          {zoning ? (
+          {view === 'utilities' && (
+            <div className={s.dimensions}>
+              {(Object.keys(networks) as Network[]).map((n) => (
+                <label key={n}>
+                  <input
+                    type="checkbox"
+                    checked={!hidden.includes(n)}
+                    onChange={() => {
+                      if (utility?.network === n) setSelected(null);
+                      setHidden(
+                        hidden.includes(n)
+                          ? hidden.filter((k) => k !== n)
+                          : [...hidden, n],
+                      );
+                    }}
+                  />
+                  <span style={{ color: networks[n][2] }}>━ </span>
+                  {networks[n][1]} · {networks[n][0]}
+                </label>
+              ))}
+              <small>
+                Пунктир — умовна траса до запропонованого вводу. Суцільна лінія
+                — мережа або підключення до неї.
+              </small>
+            </div>
+          )}
+          {tool === 'utility' || utility ? (
+            <div className={s.dimensions}>
+              <label>
+                Мережа
+                <select
+                  disabled={utility?.locked}
+                  value={utility?.network ?? network}
+                  onChange={(e) => {
+                    const n = e.target.value as Network;
+                    if (utility)
+                      commit([
+                        { type: 'replace', object: { ...utility, network: n } },
+                      ]);
+                    else setNetwork(n);
+                    setHidden(hidden.filter((k) => k !== n));
+                  }}
+                >
+                  {(Object.keys(networks) as Network[]).map((n) => (
+                    <option key={n} value={n}>
+                      {networks[n][0]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span>
+                Клацніть для точки або потягніть для лінії. Esc — завершити.
+              </span>
+            </div>
+          ) : zoning ? (
             <>
               <div className={s.dimensions}>
                 <label>
@@ -1104,14 +1236,12 @@ export default function Workspace({
               {horizontal(host) ? 'Справа' : 'Знизу'} {lengthOf(gaps[1])} см
             </span>
           )}
-          {access ? (
+          {paths ? (
             <AccessPanel
               key={'access-' + state.revision}
-              items={scene.items}
+              message={paths.message}
               clearance={clearance}
               setClearance={setClearance}
-              walls={walls}
-              openings={openings}
             />
           ) : item?.locked ? (
             <span>Об’єкт заблоковано</span>
@@ -1124,7 +1254,12 @@ export default function Workspace({
               }
             />
           ) : current ? (
-            <FurnitureControls item={current} turn={turn} mirror={mirror} />
+            <FurnitureControls
+              item={current}
+              turn={turn}
+              mirror={mirror}
+              save={saveFurniture}
+            />
           ) : opening ? (
             <OpeningInspector
               key={opening.id + state.revision}
@@ -1184,7 +1319,8 @@ export default function Workspace({
                 key={key}
                 aria-pressed={key === view}
                 onClick={() => {
-                  if (zoning || zone) choose(null);
+                  if (zoning || zone || tool === 'utility' || utility)
+                    choose(null);
                   setView(key);
                 }}
               >
@@ -1337,6 +1473,13 @@ export default function Workspace({
                   }
                 />
               )}
+              <FurnitureLayer
+                rugs
+                scene={shown}
+                scale={scale}
+                selected={selected}
+                draft={draft}
+              />
               {openings.map((o) => (
                 <OpeningSymbol
                   key={o.id}
@@ -1352,6 +1495,13 @@ export default function Workspace({
                 selected={selected}
                 draft={draft}
               />
+              {paths && (
+                <WalkPaths
+                  routes={paths.routes}
+                  scale={scale}
+                  width={clearance}
+                />
+              )}
               {generating && !generator.layout && selection && (
                 <polygon
                   points={selection
@@ -1371,6 +1521,23 @@ export default function Workspace({
                   points={zoneEdit.draft ?? zone.boundary}
                   id={zone.id}
                   scale={scale}
+                />
+              )}
+              {view === 'utilities' && (
+                <Utilities
+                  scene={shown}
+                  hidden={hidden}
+                  scale={scale}
+                  selected={selected}
+                  lines={[
+                    ...project.objects
+                      .filter((o) => o.kind === 'utility')
+                      .filter(
+                        (o) =>
+                          !hidden.includes(o.network) && o.id !== trace?.id,
+                      ),
+                    ...(trace ? [trace] : []),
+                  ]}
                 />
               )}
               {candidate && host && (

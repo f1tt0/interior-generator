@@ -1,5 +1,6 @@
+import { wallBounds } from './rooms';
 import type { PlanObject, Point, Project } from './model';
-import { product } from './catalog';
+import { isRug, product } from './catalog';
 import { doorLeaves, swing, type Opening } from './openings';
 import type { Segment, Region } from './rooms';
 
@@ -134,11 +135,12 @@ export function overlaps(a: Rect, b: Rect): boolean {
 }
 
 export function wallBox(w: Segment): Rect {
+  const { left, right, top, bottom } = wallBounds(w);
   return {
-    x: (w.a.x + w.b.x) / 2,
-    y: (w.a.y + w.b.y) / 2,
-    width: Math.abs(w.b.x - w.a.x) + w.thickness,
-    depth: Math.abs(w.b.y - w.a.y) + w.thickness,
+    x: (left + right) / 2,
+    y: (top + bottom) / 2,
+    width: right - left,
+    depth: bottom - top,
     rotation: 0,
   };
 }
@@ -208,8 +210,10 @@ export function placementError(f: Furniture, scene: Scene) {
     if (original && roomAt(original, faces) !== room)
       return 'Не можна пересувати меблі крізь стіну.';
   }
-  if (items.some((b) => b.id !== f.id && overlaps(f, b)))
+  const rug = isRug(f);
+  if (items.some((b) => b.id !== f.id && isRug(b) === rug && overlaps(f, b)))
     return 'Тут уже стоїть інший предмет.';
+  if (rug) return '';
   for (const o of openings) {
     if (o.type !== 'door') continue;
     const wall = walls.find((w) => w.id === o.wallId);

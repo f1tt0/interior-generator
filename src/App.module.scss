@@ -79,7 +79,6 @@
 
 .header,
 .footer,
-.level,
 .themes,
 .control,
 .name,
@@ -235,6 +234,12 @@
     border-radius: 4px;
   }
 
+  input[type='checkbox'] {
+    width: auto;
+    margin-right: 6px;
+    accent-color: var(--highlight);
+  }
+
   .control {
     justify-content: center;
     border-color: var(--line);
@@ -331,8 +336,8 @@
     fill-opacity: 0.88;
   }
 
-  &[data-select='true'] .wall:hover line:first-child {
-    stroke: var(--highlight);
+  &[data-select='true'] .wall:hover rect:first-child {
+    fill: var(--highlight);
   }
 }
 
@@ -455,7 +460,7 @@
   }
 
   .themes span,
-  .header:has(.level) strong {
+  .header:has(.projectMenu) strong {
     display: none;
   }
 
@@ -536,10 +541,6 @@
 
 @media (width<=390px) {
   .group .control svg {
-    display: none;
-  }
-
-  .level svg {
     display: none;
   }
 }
@@ -686,6 +687,10 @@
   }
 
   .views {
+    .control {
+      padding-inline: 5px;
+    }
+
     padding: 4px;
     gap: 2px;
   }

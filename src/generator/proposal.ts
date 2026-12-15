@@ -17,7 +17,12 @@ import type { LivingRequest } from './livingRoom';
 export type Palette =
   | { mode: 'mono' | 'triad'; hue: number }
   | { mode: 'custom'; floor: string; main: string; accent: string };
-type Group = { usage: Zone['usage']; ids: string[]; parts: Point[][] };
+type Group = {
+  extra?: string;
+  usage: Zone['usage'];
+  ids: string[];
+  parts: Point[][];
+};
 type Ranking = {
   priority: number;
   functions: number;
@@ -39,7 +44,7 @@ export type LivingLayout = LayoutProposal &
     skipped: string[];
   };
 
-function colors(p: Palette) {
+export function colors(p: Palette) {
   if (p.mode === 'custom') return p;
   const step = p.mode === 'triad' ? 120 : 0;
   return {
@@ -91,7 +96,7 @@ export function livingGroups(items: Furniture[]) {
     }
     const [a, b] = footprint(main);
     if (!a || !table || a.rotation % 90 || table.rotation % 90) return;
-    const t = relative({ ...a, floorId: main.floorId }, table);
+    const t = relative({ ...a }, table);
     const rotated = (a.rotation - table.rotation) % 180 !== 0;
     const w = (rotated ? table.depth : table.width) / 2,
       d = (rotated ? table.width : table.depth) / 2;
@@ -102,7 +107,7 @@ export function livingGroups(items: Furniture[]) {
       bottom = t.y - d;
     if (left >= right) return;
     if (b && Math.abs(b.rotation - a.rotation) % 180 === 90) {
-      const side = relative({ ...a, floorId: main.floorId }, b);
+      const side = relative({ ...a }, b);
       const x = side.x - (Math.sign(side.x) * b.depth) / 2;
       if (
         Math.abs(x - t.x) - w <= 150 &&

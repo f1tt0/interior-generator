@@ -1,3 +1,5 @@
+import { connectionCost } from '../editor/utilities';
+import { isRug } from '../editor/catalog';
 import { checkAccess, connected, frontWarning } from '../editor/access';
 import {
   footprint,
@@ -58,7 +60,11 @@ export type LivingRequest = GenerationRequest & {
   passage?: number;
   palette?: Palette;
 };
-type Result = { layouts: LivingLayout[]; warnings: string[]; error?: string };
+export type Result = {
+  layouts: LivingLayout[];
+  warnings: string[];
+  error?: string;
+};
 export const roles = Object.keys(models) as Role[];
 export const limits: Record<Role, number> = {
   sofa: 1,
@@ -87,7 +93,7 @@ export const labels: Record<Role, string> = {
 export function ofRole(items: Furniture[], role: Role) {
   return items.filter((f) => models[role].includes(f.catalogId));
 }
-function coverage(poly: readonly Point[], item: Furniture) {
+export function coverage(poly: readonly Point[], item: Furniture) {
   return footprint(item).reduce((total, f) => {
     const radians = (-f.rotation * Math.PI) / 180,
       c = Math.cos(radians),
@@ -105,6 +111,7 @@ function coverage(poly: readonly Point[], item: Furniture) {
 export function generateLivingRoom(request: LivingRequest): Result {
   const { project, roomId, selection, seed, sofaModel, passage = 80 } = request;
   const counts = { ...request.counts };
+  const lines = project.objects.filter((o) => o.kind === 'utility');
   const warnings: string[] = [];
   const fail = (error: string): Result => ({ layouts: [], warnings, error });
   if (sofaModel && counts.sofa === 0)
@@ -112,8 +119,7 @@ export function generateLivingRoom(request: LivingRequest): Result {
   const room = project.objects.find(
     (o) => o.kind === 'room' && o.id === roomId,
   );
-  if (room?.kind !== 'room' || room.floorId !== project.floors[0].id)
-    return fail('Виберіть кімнату поточного поверху.');
+  if (room?.kind !== 'room') return fail('Виберіть кімнату.');
   const scene = sceneFor(project);
   const face = scene.faces.find((f) => roomFor(f, [room]));
   if (!face) return fail('Кімната має бути замкненою.');
@@ -149,7 +155,8 @@ export function generateLivingRoom(request: LivingRequest): Result {
   const local = scene.items.filter(inside);
   const remove =
     request.mode === 'regenerate' ? local.filter((f) => !f.locked) : [];
-  const kept = local.filter((f) => !remove.includes(f));
+  const retained = local.filter((f) => !remove.includes(f));
+  const kept = retained.filter((f) => !isRug(f));
   const fixed = scene.items.filter((f) => !remove.includes(f));
   for (const role of roles) {
     const n = counts[role];
@@ -165,7 +172,7 @@ export function generateLivingRoom(request: LivingRequest): Result {
     return fail('Для відпочинку потрібен диван або крісло.');
   const bounds =
     selection ?? face.cells.flatMap((c) => [c, { x: c.x + c.w, y: c.y + c.h }]);
-  const runs = wallRuns(scene, face, bounds, room.floorId);
+  const runs = wallRuns(scene, face, bounds);
   const ids = new Set(project.objects.map((o) => o.id));
   const id = (role: Role | 'office' | 'row', index = 0) => {
     let key = 'living-' + roomId + '-' + role + '-' + index;
@@ -263,7 +270,7 @@ export function generateLivingRoom(request: LivingRequest): Result {
         index,
         diningGroups(
           bounds,
-          room.floorId,
+
           (i) => id('dining', i),
           passage,
           counts.dining === undefined,
@@ -457,6 +464,10 @@ export function generateLivingRoom(request: LivingRequest): Result {
           )
           .map((r) => labels[r]);
         const ranking = rank(all, face, scene, completeRow, routes);
+        ranking.score -= added.reduce(
+          (cost, f) => cost + connectionCost(f, lines) / 10,
+          0,
+        );
         const signature =
           [
             main.rotation,
@@ -469,7 +480,7 @@ export function generateLivingRoom(request: LivingRequest): Result {
         if (!previous || compareLayouts(ranking, previous) < 0)
           best.set(
             signature,
-            proposal(request, room, remove, added, kept, ranking, skipped),
+            proposal(request, room, remove, added, retained, ranking, skipped),
           );
         return true;
       }

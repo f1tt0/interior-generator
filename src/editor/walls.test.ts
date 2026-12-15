@@ -1,7 +1,10 @@
+import { parseProject, serialize } from './persistence';
+import { roomFor } from './zones';
 import { expect, it } from 'vitest';
 import { startProject } from './workspace';
 import { createEditor, editorReducer } from './history';
 import {
+  bearing,
   draw,
   geometryChanges,
   segments,
@@ -9,11 +12,48 @@ import {
   partition,
   snapPoint,
 } from './walls';
-import { regions } from './rooms';
+import { wallBounds, joinedWalls, regions } from './rooms';
 import type { Project } from './model';
 
 const blank = startProject('empty');
 const rect = draw({ x: 0, y: 0 }, { x: 410, y: 510 }, partition, true);
+it.each([70, -70])(
+  'moves only the selected part at a T junction by %i cm',
+  (delta) => {
+    const plan = build(blank, [
+      ...draw({ x: 0, y: 0 }, { x: 920, y: 420 }, partition, true),
+      ...draw({ x: 470, y: 420 }, { x: 920, y: 610 }, partition, true),
+    ]);
+    const walls = segments(plan);
+    const selected = walls.find(
+      (w) => w.a.y === 420 && w.b.y === 420 && Math.min(w.a.x, w.b.x) === 0,
+    )!;
+    const fixed = walls.find(
+      (w) => w.a.y === 420 && w.b.y === 420 && Math.min(w.a.x, w.b.x) === 470,
+    )!;
+    const moved = shift(walls, selected, 'wall', delta);
+    const changed = build(plan, moved);
+    const updated = segments(changed);
+    expect(updated.find((w) => w.id === selected.id)?.a.y).toBe(420 + delta);
+    expect(updated.find((w) => w.id === fixed.id)).toMatchObject({
+      a: fixed.a,
+      b: fixed.b,
+    });
+    const faces = regions(updated);
+    expect(faces).toHaveLength(2);
+    expect(faces.map((f) => f.area)).toContain(7.92);
+    const restored = build(
+      changed,
+      shift(
+        updated,
+        updated.find((w) => w.id === selected.id)!,
+        'wall',
+        -delta,
+      ),
+    );
+    expect(segments(restored)).toEqual(walls);
+  },
+);
 function build(project: Project, lines: typeof rect) {
   return editorReducer(createEditor(project), {
     type: 'commit',
@@ -118,4 +158,63 @@ it('undoes a site resize independently of subsequent edits', () => {
   const step = editorReducer(built, { type: 'undo' });
   expect(step.project).toEqual(resized.project);
   expect(editorReducer(step, { type: 'undo' }).project).toEqual(start.project);
+});
+
+it('selects only the actual sides of split walls at mixed-thickness junctions', () => {
+  const shell = build(
+    blank,
+    draw({ x: 0, y: 0 }, { x: 800, y: 600 }, bearing, true),
+  );
+  const split = build(shell, [
+    ...segments(shell),
+    ...draw({ x: 270, y: 0 }, { x: 270, y: 600 }, partition, false),
+  ]);
+  const plan = build(split, [
+    ...segments(split),
+    ...draw({ x: 0, y: 280 }, { x: 270, y: 280 }, partition, false),
+  ]);
+  const walls = segments(plan);
+  const right = walls
+    .filter((w) => w.a.x >= 270 && w.b.x >= 270)
+    .map((w) => w.id)
+    .sort();
+  const rooms = plan.objects.filter((o) => o.kind === 'room');
+  expect(right).toHaveLength(5);
+  const faces = regions(walls);
+  const face = faces.find((f) => f.label.x > 270)!;
+  expect(face.wallIds).toEqual(right);
+  expect(faces.map((f) => f.wallIds.length)).toEqual([4, 5, 4]);
+  expect(regions([...walls].reverse())).toEqual(faces);
+  const room = roomFor(face, rooms)!;
+  expect(room.wallIds).toEqual(right);
+  const extra = walls.find((w) => w.a.y === 600 && w.b.x === 0)!;
+  const stale = {
+    ...room,
+    name: 'Вітальня',
+    wallIds: [...right.slice(1), extra.id],
+  };
+  const restored = parseProject(
+    serialize({
+      ...plan,
+      objects: plan.objects.map((o) => (o.id === room.id ? stale : o)),
+    }),
+  );
+  expect(restored.objects.find((o) => o.id === room.id)).toEqual({
+    ...stale,
+    wallIds: right,
+  });
+});
+
+it('trims thick branches to a continuous thin wall and closes unequal corners', () => {
+  const [a, b, c] = joinedWalls([
+    ...draw({ x: 0, y: -100 }, { x: 0, y: 0 }, partition, false),
+    ...draw({ x: 0, y: 0 }, { x: 0, y: 100 }, partition, false),
+    ...draw({ x: 150, y: 0 }, { x: 0, y: 0 }, bearing, false),
+  ]);
+  expect(wallBounds(c).left).toBe(0);
+  expect(wallBounds(a).bottom).toBe(0);
+  expect(wallBounds(b).top).toBe(0);
+  const [vertical, horizontal] = joinedWalls([a, c]);
+  expect(wallBounds(vertical).bottom).toBe(10);
+  expect(wallBounds(horizontal).left).toBe(-5);
 });

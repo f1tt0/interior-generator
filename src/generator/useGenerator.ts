@@ -1,21 +1,26 @@
+import {
+  defaults,
+  generateInterior,
+  roomPrograms,
+  type Settings,
+  type Program,
+} from './interior';
 import { useMemo, useState } from 'react';
 import type { EditorState } from '../editor/history';
 import type { Point } from '../editor/model';
 import { previewLayout, exclude } from './preview';
 import type { Furniture } from '../editor/furniture';
-import { generateLivingRoom, ofRole, type LivingRequest } from './livingRoom';
+import { type Result, ofRole, type LivingRequest } from './livingRoom';
 
 type Target = { roomId: string; selection?: readonly Point[] };
-type Options = Pick<
-  LivingRequest,
-  'mode' | 'counts' | 'sofaModel' | 'palette' | 'passage'
->;
+type Options = Settings &
+  Pick<LivingRequest, 'mode' | 'counts' | 'sofaModel' | 'palette' | 'passage'>;
 
 export function useGenerator(state: EditorState, clearance: number) {
   const [target, setTarget] = useState<Target>({ roomId: '' });
   const [options, setOptions] = useState<Options>({});
   const [original, setOriginal] = useState<Options>({});
-  const [result, setResult] = useState<ReturnType<typeof generateLivingRoom>>();
+  const [result, setResult] = useState<Result>();
   const [index, setIndex] = useState(0);
   const [seed, setSeed] = useState(1);
   const [excluded, setExcluded] = useState<Furniture[]>([]);
@@ -26,18 +31,37 @@ export function useGenerator(state: EditorState, clearance: number) {
     setExcluded([]);
     setDrawing(false);
   }
-  function select(next: Target) {
+  function select(next: Target, initial = false) {
     reset();
     setTarget(next);
+    const room = state.project.objects.find((o) => o.id === next.roomId);
+    const zone = state.project.objects.find(
+      (o) => o.kind === 'zone' && o.boundary === next.selection,
+    );
+    const program: Program =
+      zone?.kind === 'zone'
+        ? zone.usage
+        : room?.kind === 'room' && room.usage !== 'other'
+          ? room.usage
+          : 'living';
+    if (
+      initial ||
+      target.roomId !== next.roomId ||
+      zone ||
+      (options.program && !(options.program in roomPrograms))
+    )
+      setOptions((old) => ({
+        passage: initial ? clearance : old.passage,
+        program,
+      }));
   }
   function start(next: Target) {
-    select(next);
-    setOptions({ passage: clearance });
+    select(next, true);
     setSeed(1);
   }
   function run(another = false) {
     const nextSeed = another ? seed + 1 : seed;
-    const response = generateLivingRoom({
+    const response = generateInterior({
       ...target,
       ...options,
       project: state.project,
@@ -56,6 +80,30 @@ export function useGenerator(state: EditorState, clearance: number) {
   );
   function drop(f: Furniture) {
     if (!layout) return;
+    const group = layout.groups.find((g) => g.ids.includes(f.id));
+    if (group?.extra) {
+      const additional = [...(options.additional ?? [])];
+      const index = additional.indexOf(group.extra);
+      if (index >= 0) additional.splice(index, 1);
+      setOptions({ ...options, additional });
+      setExcluded([
+        ...excluded,
+        ...layout.items.filter((x) => group.ids.includes(x.id)),
+      ]);
+      return;
+    }
+    if (options.program && options.program !== 'living') {
+      if (!group) return;
+      const removed = layout.items.filter((x) => group.ids.includes(x.id));
+      setExcluded([...excluded, ...removed]);
+      setOptions({
+        ...options,
+        models: (options.models ?? defaults(options.program)).filter(
+          (id) => !removed.some((x) => x.catalogId === id),
+        ),
+      });
+      return;
+    }
     const info = exclude(layout, f);
     if (!info) return;
     const next = [...excluded, ...info.removed];

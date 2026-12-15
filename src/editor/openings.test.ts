@@ -26,7 +26,7 @@ const base = startProject('apartment');
 const entry: Opening = {
   kind: 'opening',
   id: 'entry',
-  floorId: 'floor-1',
+
   wallId: 'wall-0',
   type: 'door',
   width: 90,

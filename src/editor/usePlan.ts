@@ -44,6 +44,8 @@ export function usePlan(initial: Project) {
       old &&
       old.x === f.x &&
       old.y === f.y &&
+      old.width === f.width &&
+      old.depth === f.depth &&
       old.rotation === f.rotation &&
       old.mirrored === f.mirrored
     )
@@ -101,7 +103,6 @@ export function usePlan(initial: Project) {
       const faces = regions(segments(next.project));
       const updated = next.project.objects.filter((o) => o.kind === 'room');
       for (const z of zones) {
-        if (z.floorId !== project.floors[0].id) continue;
         const face = faces.find((f) => roomFor(f, updated)?.id === z.roomId);
         if (
           !face ||
@@ -220,7 +221,8 @@ export function usePlan(initial: Project) {
     if (
       (item?.kind === 'opening' ||
         item?.kind === 'furniture' ||
-        item?.kind === 'zone') &&
+        item?.kind === 'zone' ||
+        item?.kind === 'utility') &&
       commit([{ type: 'remove', id: item.id }])
     )
       setSelected(null);

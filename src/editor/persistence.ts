@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { product } from './catalog';
 import type { Project } from './model';
 import { validPlan } from './validate';
-import { simplePolygon } from './zones';
+import { simplePolygon, roomFor } from './zones';
+import { regions } from './rooms';
+import { segments } from './walls';
 
 const id = z.string().regex(/\S/);
 const size = z.int().positive();
@@ -13,16 +15,16 @@ const color = z
   .regex(/^(#[\da-f]{6}|hsl\(\d{1,3} \d{1,2}% \d{1,2}%\))$/i)
   .optional();
 const base = { id, locked: z.boolean() };
-const local = { ...base, floorId: id };
+
 const footprint = {
   ...point.shape,
   ...dimensions.shape,
   rotation: z.literal([0, 90, 180, 270]),
 };
 const object = z.discriminatedUnion('kind', [
-  z.object({ ...local, kind: z.literal('node'), ...point.shape }),
+  z.object({ ...base, kind: z.literal('node'), ...point.shape }),
   z.object({
-    ...local,
+    ...base,
     kind: z.literal('wall'),
     startId: id,
     endId: id,
@@ -30,7 +32,7 @@ const object = z.discriminatedUnion('kind', [
     loadBearing: z.boolean(),
   }),
   z.object({
-    ...local,
+    ...base,
     kind: z.literal('opening'),
     wallId: id,
     offset: z.int().nonnegative(),
@@ -40,7 +42,7 @@ const object = z.discriminatedUnion('kind', [
     side: z.literal([1, -1]).optional(),
   }),
   z.object({
-    ...local,
+    ...base,
     kind: z.literal('room'),
     name: z.string().optional(),
     floorMaterial: z.enum(['parquet', 'tile', 'laminate']).optional(),
@@ -50,13 +52,14 @@ const object = z.discriminatedUnion('kind', [
       'bedroom',
       'kitchen',
       'hall',
+      'wc',
       'bathroom',
       'other',
     ]),
     wallIds: z.array(id),
   }),
   z.object({
-    ...local,
+    ...base,
     kind: z.literal('zone'),
     roomId: id,
     usage: z.enum([
@@ -71,25 +74,25 @@ const object = z.discriminatedUnion('kind', [
     boundary: z.array(point).min(3),
   }),
   z.object({
-    ...local,
+    ...base,
     ...footprint,
     kind: z.literal('furniture'),
     catalogId: id,
     mirrored: z.boolean().optional(),
-    generated: z.literal('living').optional(),
+    generated: z.enum(['living', 'interior']).optional(),
     color,
     roomId: id.optional(),
     zoneId: id.optional(),
   }),
   z.object({
     ...base,
-    ...footprint,
-    kind: z.literal('stairs'),
-    lowerFloorId: id,
-    upperFloorId: id,
+    ...point.shape,
+    kind: z.literal('utility'),
+    network: z.enum(['power', 'cold', 'hot', 'drain']),
+    end: point.optional(),
   }),
 ]);
-const version = 1;
+const version = 2;
 const units = 'cm';
 const fileSchema = z.object({
   version: z.literal(version),
@@ -99,7 +102,6 @@ const fileSchema = z.object({
     name: z.string().min(1),
     kind: z.enum(['house', 'apartment', 'empty']),
     site: dimensions.optional(),
-    floors: z.array(z.object({ id, name: z.string().min(1) })).min(1),
     objects: z.array(object),
   }),
 });
@@ -119,13 +121,36 @@ export function parseProject(text: string): Project {
     data &&
     typeof data === 'object' &&
     'version' in data &&
+    data.version === 1
+  ) {
+    const old = z
+      .object({
+        project: z.object({
+          floors: z.array(z.object({ id })).length(1),
+          objects: z.array(z.object({ floorId: id })),
+        }),
+      })
+      .safeParse(data);
+    if (
+      !old.success ||
+      old.data.project.objects.some(
+        (o) => o.floorId !== old.data.project.floors[0].id,
+      )
+    )
+      throw new Error('Некоректні зв’язки у файлі версії 1.');
+    data = { ...data, version };
+  }
+  if (
+    data &&
+    typeof data === 'object' &&
+    'version' in data &&
     data.version !== version
   )
     throw new Error('Ця версія файлу не підтримується.');
   const result = fileSchema.safeParse(data);
   if (!result.success)
     throw new Error(
-      'Некоректний формат проєкту. Очікується JSON версії 1 у сантиметрах.',
+      'Некоректний формат проєкту. Очікується JSON версії 2 у сантиметрах.',
     );
   const { project } = result.data;
   if (!validPlan(project))
@@ -144,6 +169,25 @@ export function parseProject(text: string): Project {
       throw new Error('Модель меблів відсутня в каталозі.');
     if (item.kind === 'zone' && !simplePolygon(item.boundary))
       throw new Error('Некоректна межа зони.');
+  }
+  // У попередніх збереженнях до контуру могли потрапити торці
+  // сусідніх стін. Зберігаємо ID кімнати, її оздоблення та зв’язки.
+  const rooms = project.objects.filter((o) => o.kind === 'room');
+  if (rooms.length) {
+    const faces = regions(segments(project));
+    const unmatched = faces.filter((face) => !roomFor(face, rooms));
+    for (const room of rooms) {
+      if (faces.some((face) => roomFor(face, [room]))) continue;
+      const matches = unmatched.filter(
+        (face) =>
+          face.wallIds.filter((id) => room.wallIds.includes(id)).length >=
+          Math.max(3, face.wallIds.length - 1),
+      );
+      if (matches.length === 1) {
+        room.wallIds = matches[0].wallIds;
+        unmatched.splice(unmatched.indexOf(matches[0]), 1);
+      }
+    }
   }
   return project;
 }

@@ -2,37 +2,39 @@ import type { Point, Project, PlanObject } from './model';
 export const presets = {
   house: {
     name: 'Будинок',
-    description: 'Ділянка для планування будинку',
     width: 2000,
     depth: 3000,
   },
   apartment: {
     name: 'Квартира',
-    description: 'Зовнішні стіни без перегородок',
+    description: 'Двокімнатна квартира',
     width: 800,
     depth: 600,
   },
   empty: {
-    name: 'Порожній проєкт',
-    description: 'Вільне полотно без заданих меж',
+    name: 'Порожнє полотно',
+    description: 'Накресліть власний план з нуля',
     width: 0,
     depth: 0,
   },
 };
 export type Kind = keyof typeof presets;
+export function projectId() {
+  return (
+    crypto.randomUUID?.() ??
+    crypto.getRandomValues(new Uint32Array(4)).join('-')
+  );
+}
 export function startProject(
   kind: Kind,
   width = presets[kind].width,
   depth = presets[kind].depth,
 ): Project {
-  const floorId = 'floor-1';
   const project: Project = {
-    id:
-      crypto.randomUUID?.() ??
-      crypto.getRandomValues(new Uint32Array(4)).join('-'),
+    id: projectId(),
     name: presets[kind].name,
     kind,
-    floors: [{ id: floorId, name: 'Поверх 1' }],
+
     objects: [],
   };
   if (kind === 'empty') return project;
@@ -50,7 +52,7 @@ export function startProject(
     x,
     y,
     id: 'corner-' + i,
-    floorId,
+
     locked: false,
   }));
   const walls: PlanObject[] = nodes.map((node, i) => ({
@@ -60,7 +62,7 @@ export function startProject(
     endId: nodes[(i + 1) % 4].id,
     thickness: 20,
     loadBearing: true,
-    floorId,
+
     locked: false,
   }));
   return {
@@ -71,7 +73,7 @@ export function startProject(
       {
         kind: 'room',
         id: 'room-1',
-        floorId,
+
         usage: 'other',
         locked: false,
         wallIds: walls.map((w) => w.id),

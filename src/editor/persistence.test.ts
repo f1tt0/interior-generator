@@ -6,7 +6,7 @@ import { rectangle } from './zones';
 import type { Project } from './model';
 
 const apartment = startProject('apartment');
-const floorId = apartment.floors[0].id;
+
 const chair = catalog.find((p) => p.id === 'chair')!;
 const project: Project = {
   ...apartment,
@@ -24,7 +24,7 @@ const project: Project = {
       width: 80,
       side: -1,
       hinge: 'end',
-      floorId,
+
       id: 'door',
       locked: false,
     },
@@ -33,12 +33,12 @@ const project: Project = {
       id: 'zone',
       usage: 'dining',
       roomId: 'room-1',
-      floorId,
+
       locked: true,
       boundary: rectangle({ x: 50, y: 50 }, { x: 450, y: 300 }),
     },
     ...['#ffffff', '#222329'].map((color, i) => ({
-      ...createFurniture(chair, floorId, { x: 120 + 120 * i, y: 140 }, 90),
+      ...createFurniture(chair, { x: 120 + 120 * i, y: 140 }, 90),
       id: 'chair-' + i,
       color,
       roomId: 'room-1',
@@ -74,14 +74,14 @@ it('handles corrupted or unavailable storage without overwriting it', () => {
 it.each([
   '{',
   'null',
-  serialize(project).replace('"version":1', '"version":2'),
+  serialize(project).replace('"version":2', '"version":99'),
   serialize(project).replace('"cm"', '"m"'),
   serialize(project).replace('"corner-0"', '"missing"'),
   serialize(project).replace('"zoneId":"zone"', '"zoneId":"missing"'),
   serialize(project).replace('"catalogId":"chair"', '"catalogId":"unknown"'),
   serialize(project).replace('#ffffff', 'invalid'),
   serialize({ ...project, objects: [...project.objects, project.objects[0]] }),
-  serialize({ ...project, floors: [] }),
+  serialize({ ...project, id: '' }),
 ])('rejects invalid file %#', (text) =>
   expect(() => parseProject(text)).toThrow(),
 );

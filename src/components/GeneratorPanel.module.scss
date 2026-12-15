@@ -188,6 +188,15 @@
   li button {
     margin-left: auto;
   }
+
+  li .quantity {
+    flex: 0 0 56px;
+    margin-left: auto;
+  }
+
+  .quantity + button {
+    margin-left: 0;
+  }
 }
 
 @media (width <= 760px) {
@@ -202,4 +211,13 @@
   .panel .contents {
     min-height: 60px;
   }
+}
+
+.panel input[type='checkbox'] {
+  width: auto;
+  accent-color: var(--highlight);
+}
+
+.panel .row select[aria-label='Модель'] {
+  flex: 1;
 }
