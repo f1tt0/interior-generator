@@ -1,3 +1,4 @@
+import { along, at } from './openings';
 import type { Project, Point, PlanObject, Change } from './model';
 import { regions, type Segment } from './rooms';
 
@@ -198,6 +199,23 @@ export function geometryChanges(project: Project, lines: Segment[]): Change[] {
     );
   }
   const changes: Change[] = [];
+  // Після поділу стіни відлік відступу починається з нового вузла.
+  for (const o of project.objects) {
+    if (o.kind !== 'opening' || o.floorId !== floorId) continue;
+    const source = lines.find((w) => w.id === o.wallId);
+    if (!source || o.offset + o.width > lengthOf(source)) continue;
+    const start = at(source, o.offset),
+      end = at(source, o.offset + o.width);
+    const piece = walls.find(
+      (w) =>
+        onLine(start, w) && onLine(end, w) && along(w, end) > along(w, start),
+    );
+    if (piece && piece.id !== o.wallId)
+      changes.push({
+        type: 'replace',
+        object: { ...o, wallId: piece.id, offset: along(piece, start) },
+      });
+  }
   for (const o of previous)
     if (!next.has(o.id)) changes.push({ type: 'remove', id: o.id });
   for (const object of next.values()) {
