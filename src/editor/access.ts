@@ -28,6 +28,28 @@ function inside(p: Point, b: Box) {
 // Перевіряємо шлях центра квадрата заданої ширини. Вікна залишаються перешкодами.
 // Сітка проходить через краї розширених перешкод і центри отворів.
 export const connected = 'Усі кімнати та проходи сполучені.';
+// Місце перед столом може займати робоче або обіднє сидіння.
+// Тоді підхід перевіряємо з вільного боку сидіння.
+function companion(f: Furniture, other: Furniture) {
+  const a = product(f),
+    b = product(other);
+  if (!a || !b || a.category !== 'tables' || b.category !== 'chairs')
+    return false;
+  return (
+    (a.zones.includes('dining') && b.zones.includes('dining')) ||
+    (a.zones.includes('work') &&
+      ['office', 'chair', 'chair-small'].includes(b.icon))
+  );
+}
+function accessSide(f: Furniture, items: Furniture[]) {
+  const p = product(f);
+  if (!p || p.category !== 'chairs') return f;
+  return items.some(
+    (t) => companion(t, f) && overlaps(front(f, p.clearance), t),
+  )
+    ? { ...f, rotation: f.rotation + 180 }
+    : f;
+}
 export function blockedFront(
   f: Furniture,
   items: Furniture[],
@@ -35,10 +57,12 @@ export function blockedFront(
 ) {
   const entry = product(f);
   if (!entry?.clearance) return false;
-  const space = front(f, entry.clearance);
+  const space = front(accessSide(f, items), entry.clearance);
   return (
-    items.some((other) => other.id !== f.id && overlaps(space, other)) ||
-    walls.some((w) => overlaps(space, wallBox(w)))
+    items.some(
+      (other) =>
+        other.id !== f.id && overlaps(space, other) && !companion(f, other),
+    ) || walls.some((w) => overlaps(space, wallBox(w)))
   );
 }
 export function frontWarning(items: Furniture[], walls: Segment[]) {
@@ -91,7 +115,16 @@ export function checkAccess(
     const [a, , b] = corners(f);
     solid.push(box(a, b));
   }
-  const approach = items.map((f) => {
+  const destinations = items.filter(
+    (f) =>
+      !items.some(
+        (other) =>
+          companion(f, other) &&
+          overlaps(front(f, product(f)!.clearance), other),
+      ),
+  );
+  const approach = destinations.map((item) => {
+    const f = accessSide(item, items);
     const r = (f.rotation * Math.PI) / 180;
     const distance =
       f.rotation % 90 === 0
@@ -191,7 +224,7 @@ export function checkAccess(
   if (inaccessible >= 0)
     return (
       'Немає проходу до меблів: ' +
-      (product(items[inaccessible])?.name ?? 'предмет') +
+      (product(destinations[inaccessible])?.name ?? 'предмет') +
       '.'
     );
   return frontWarning(items, walls) || connected;

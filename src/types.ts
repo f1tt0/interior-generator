@@ -11,7 +11,7 @@ export type { EditorCommand, EditorState } from './editor/history';
 
 export type RoomType = 'living' | 'kitchen' | 'bedroom';
 export type ZoneType =
-  'rest' | 'dining' | 'cooking' | 'sleep' | 'work' | 'storage';
+  'rest' | 'dining' | 'cooking' | 'sleep' | 'work' | 'storage' | 'washing';
 export type StyleId = 'minimal' | 'scandi' | 'maximal';
 export type Tier = 'basic' | 'extra' | 'decor';
 export type Placement = 'wall' | 'corner' | 'center';
@@ -20,17 +20,20 @@ export type Rotation = 0 | 90 | 180 | 270;
 /** Предмет каталогу: елемент масиву в src/data/furniture.json. */
 export interface FurnitureItem {
   id: string;
-  rooms: RoomType[];
+  name: string;
+  category: string;
+  rotations: Rotation[];
+  rooms: (RoomType | 'hall' | 'bathroom')[];
   zones: ZoneType[];
   tier: Tier;
   width: number;
   depth: number;
   placement: Placement;
-  required: boolean;
-  priority: number;
+  required?: boolean;
+  priority?: number;
   clearance: number;
-  maxCount: number;
-  price: number;
+  maxCount?: number;
+  price?: number;
   icon: string;
 }
 

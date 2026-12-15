@@ -1,6 +1,7 @@
+import { FurnitureDrawing } from './FurnitureDrawing';
 import { blockedFront } from '../editor/access';
 import { RotateCw, LockKeyhole } from 'lucide-react';
-import { catalog, product, type Product } from '../editor/catalog';
+import { product } from '../editor/catalog';
 import {
   placementError,
   type Furniture,
@@ -8,147 +9,6 @@ import {
 } from '../editor/furniture';
 import s from '../App.module.scss';
 
-// Рисунок і габарити мають спільний центр. Фасад у початковій орієнтації знизу.
-function Drawing({ icon, color }: { icon: string; color?: string }) {
-  const fill = color ?? '#f8f8f7';
-  if (icon === 'chair')
-    return (
-      <>
-        <rect
-          x="-24"
-          y="-22"
-          width="48"
-          height="45"
-          rx="9"
-          fill={color ?? '#bfc4cc'}
-          fillOpacity={color ? 'var(--fabric,1)' : '.25'}
-        />
-        <rect
-          x="-21"
-          y="-19"
-          width="42"
-          height="39"
-          rx="7"
-          fill={fill}
-          fillOpacity="var(--fabric,1)"
-        />
-        <path
-          d="M-24 -13 Q-24 -25 -15 -24 H15 Q24 -25 24 -13 L21 -5 H17 Q17 -15 11 -15 H-11 Q-17 -15 -17 -5 H-21Z"
-          fill={color ?? '#d9dce1'}
-          fillOpacity="var(--fabric,1)"
-        />
-      </>
-    );
-  if (icon === 'sofa')
-    return (
-      <>
-        <rect
-          x="-104"
-          y="-44"
-          width="208"
-          height="88"
-          rx="9"
-          fill={color ?? '#c9ced6'}
-          fillOpacity={color ? 'var(--fabric,1)' : '.25'}
-        />
-        {[-90, -30, 30].map((x) => (
-          <g key={x}>
-            <rect
-              x={x + 1}
-              y="-24"
-              width="58"
-              height="65"
-              rx="6"
-              fill={fill}
-              fillOpacity="var(--fabric,1)"
-            />
-            <rect
-              x={x + 1}
-              y="-39"
-              width="58"
-              height="22"
-              rx="6"
-              fill={fill}
-              fillOpacity="var(--fabric,1)"
-            />
-            <path
-              d={'M' + (x + 8) + ' -14h44'}
-              fill="none"
-              strokeOpacity=".25"
-              strokeWidth="2"
-            />
-          </g>
-        ))}
-        {[-103, 90].map((x) => (
-          <rect
-            key={x}
-            x={x}
-            y="-37"
-            width="13"
-            height="79"
-            rx="6"
-            fill={color ?? '#e2e5ea'}
-            fillOpacity="var(--fabric,1)"
-          />
-        ))}
-      </>
-    );
-  return (
-    <>
-      <rect
-        x="-99"
-        y="-29"
-        width="198"
-        height="58"
-        rx="2"
-        fill={fill}
-        fillOpacity="var(--fabric,1)"
-      />
-      <path d="M-99 22H99M0 -29V29M-50 22V29M50 22V29" fill="none" />
-      <path d="M-20 25h11M9 25h11" strokeWidth="2.5" strokeLinecap="round" />
-    </>
-  );
-}
-export function Catalog({
-  active,
-  pick,
-}: {
-  active?: Product;
-  pick: (p: Product) => void;
-}) {
-  return (
-    <div className={s.catalog}>
-      {catalog.map((p) => (
-        <button
-          key={p.id}
-          aria-label={p.name}
-          aria-pressed={active?.id === p.id}
-          onClick={() => pick(p)}
-        >
-          <svg
-            viewBox={[
-              -p.width / 2 - 2,
-              -p.depth / 2 - 2,
-              p.width + 4,
-              p.depth + 4,
-            ].join(' ')}
-            stroke="#374353"
-            strokeWidth={p.width > 100 ? 3 : 1.4}
-            aria-hidden="true"
-          >
-            <Drawing icon={p.icon} />
-          </svg>
-          <span>
-            {p.name}
-            <small>
-              {p.width} × {p.depth} см
-            </small>
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
 export function FurnitureControls({
   item,
   turn,
@@ -234,13 +94,13 @@ function SymbolItem({
           ['#222329', '#535966', '#41659e', '#833d51', '#79513e'].includes(
             f.color,
           )
-            ? '#aeb6c2'
-            : '#354150'
+            ? '#10141c'
+            : '#283445'
         }
-        strokeWidth={Math.min(2, Math.max(1, 1.1 / scale))}
+        strokeWidth={Math.min(2.4, Math.max(1.1, 1.32 / scale))}
       >
         {entry ? (
-          <Drawing icon={entry.icon} color={f.color} />
+          <FurnitureDrawing entry={entry} color={f.color} />
         ) : (
           <rect x={-w / 2} y={-d / 2} width={w} height={d} fill="#eee" />
         )}

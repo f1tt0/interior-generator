@@ -12,14 +12,16 @@ function Measure({
   line,
   scale,
   outside = false,
+  gapWall,
 }: {
   line: Segment;
   scale: number;
   outside?: boolean;
+  gapWall?: Segment;
 }) {
   const { a, b } = line,
     len = lengthOf(line) * scale;
-  if (len < 48) return null;
+  if (!gapWall && len < 48) return null;
   const offset = ((line.thickness * scale) / 2 + 14) * (outside ? -1 : 1);
   return (
     <g
@@ -30,7 +32,7 @@ function Measure({
         ' ' +
         ((a.y + b.y) * scale) / 2 +
         ') rotate(' +
-        (horizontal(line) ? 0 : -90) +
+        (horizontal(gapWall ?? line) ? 0 : -90) +
         ')'
       }
     >
@@ -41,7 +43,9 @@ function Measure({
         opacity=".6"
       />
       <text y={-offset + (outside ? 14 : -5)}>
-        {formatNumber(lengthOf(line) / 100)} м
+        {gapWall
+          ? lengthOf(line) + ' см'
+          : formatNumber(lengthOf(line) / 100) + ' м'}
       </text>
     </g>
   );
@@ -84,6 +88,7 @@ function labelPosition(
   return null;
 }
 export function PlanDrawing({
+  gaps,
   scene,
   view,
   rooms,
@@ -92,6 +97,7 @@ export function PlanDrawing({
   preview,
   guide,
 }: {
+  gaps: Segment[] | null;
   scene: Scene;
   view: View;
   rooms: Room[];
@@ -185,15 +191,24 @@ export function PlanDrawing({
           </g>
         );
       })}
-      {view !== 'finish' &&
-        walls.map((l) => (
-          <Measure
-            key={l.id}
-            line={l}
-            scale={scale}
-            outside={horizontal(l) ? l.a.y === bottom : l.a.x === right}
-          />
-        ))}
+      {walls.map((l) => {
+        const outside = horizontal(l) ? l.a.y === bottom : l.a.x === right;
+        if (gaps && gaps[0].id === l.id)
+          return gaps.map((part, i) => (
+            <Measure
+              key={l.id + '-' + i}
+              line={part}
+              scale={scale}
+              outside={outside}
+              gapWall={l}
+            />
+          ));
+        return (
+          view !== 'finish' && (
+            <Measure key={l.id} line={l} scale={scale} outside={outside} />
+          )
+        );
+      })}
       {walls
         .filter((w) => w.id === selected)
         .map((w) => (

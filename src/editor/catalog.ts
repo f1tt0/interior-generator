@@ -1,37 +1,19 @@
 import type { FurnitureItem, Point } from '../types';
 import type { Furniture } from './furniture';
 
-// Тимчасовий набір до підключення повного каталогу з #27.
-export type Product = Pick<
-  FurnitureItem,
-  'id' | 'width' | 'depth' | 'clearance' | 'icon'
-> & { name: string };
-export const catalog: Product[] = [
-  {
-    id: 'chair',
-    name: 'Стілець',
-    width: 50,
-    depth: 50,
-    clearance: 50,
-    icon: 'chair',
-  },
-  {
-    id: 'sofa-3',
-    name: 'Диван',
-    width: 210,
-    depth: 90,
-    clearance: 60,
-    icon: 'sofa',
-  },
-  {
-    id: 'wardrobe',
-    name: 'Шафа',
-    width: 200,
-    depth: 60,
-    clearance: 80,
-    icon: 'wardrobe',
-  },
-];
+import data from '../data/furniture.json';
+export const categories = {
+  tables: 'Столи',
+  chairs: 'Стільці',
+  cabinets: 'Тумби',
+  wardrobes: 'Шафи',
+  sofas: 'Дивани',
+  beds: 'Ліжка',
+  kitchen: 'Кухня',
+  bath: 'Ванна',
+};
+export type Product = FurnitureItem & { category: keyof typeof categories };
+export const catalog = data as Product[];
 export const product = (f: Furniture) =>
   catalog.find((p) => p.id === f.catalogId);
 export function createFurniture(

@@ -1,9 +1,24 @@
 import { expect, it } from 'vitest';
 import { startProject } from './workspace';
 import { createEditor, editorReducer } from './history';
-import { geometryChanges, segments, partition, draw, shift } from './walls';
+import {
+  lengthOf,
+  geometryChanges,
+  segments,
+  partition,
+  draw,
+  shift,
+} from './walls';
 import { checkAccess } from './access';
-import { at, along, swing, type Opening } from './openings';
+import {
+  conflict,
+  doorLeaves,
+  doorGaps,
+  at,
+  along,
+  swing,
+  type Opening,
+} from './openings';
 import { validPlan } from './validate';
 import { regions } from './rooms';
 
@@ -20,6 +35,34 @@ const entry: Opening = {
 };
 const initial = createEditor({ ...base, objects: [...base.objects, entry] });
 const perimeter = segments(base);
+it('orders door gaps from left to right or top to bottom, excluding the door', () => {
+  const a = { x: 0, y: 0 };
+  for (const b of [
+    { x: 800, y: 0 },
+    { x: 0, y: 800 },
+  ]) {
+    const wall = { ...perimeter[0], a, b };
+    expect(doorGaps(wall, entry)?.map(lengthOf)).toEqual([100, 610]);
+    expect(doorGaps({ ...wall, a: b, b: a }, entry)?.map(lengthOf)).toEqual([
+      610, 100,
+    ]);
+    expect(doorGaps(wall, { ...entry, offset: 0 })?.map(lengthOf)).toEqual([
+      0, 710,
+    ]);
+    expect(doorGaps(wall, { ...entry, offset: 711 })).toBeNull();
+  }
+});
+it('splits wide doors into equal leaves and limits only doors', () => {
+  expect(doorLeaves({ ...entry, width: 100 })).toHaveLength(1);
+  expect(doorLeaves({ ...entry, width: 101 })).toMatchObject([
+    { width: 50.5, offset: 100, hinge: 'start' },
+    { width: 50.5, offset: 150.5, hinge: 'end' },
+  ]);
+  expect(conflict({ ...entry, width: 200 }, [], 800)).toBe('');
+  expect(conflict({ ...entry, width: 201 }, [], 800)).toContain('200');
+  for (const type of ['window', 'passage'] as const)
+    expect(conflict({ ...entry, type, width: 300 }, [], 800)).toBe('');
+});
 function divide(x: number) {
   return editorReducer(initial, {
     type: 'commit',
