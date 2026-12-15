@@ -698,3 +698,84 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+.projectMenu,
+.replace,
+.notice {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 10px;
+}
+
+.projectMenu,
+.replace {
+  border-radius: 8px;
+  box-shadow: 0 8px 30px #0002;
+}
+
+.projectMenu {
+  position: fixed;
+  inset: 56px auto auto 190px;
+  margin: 0;
+
+  button {
+    width: 100%;
+  }
+
+  small {
+    display: block;
+    padding: 8px 10px 2px;
+    border-top: 1px solid var(--line);
+    margin-top: 5px;
+  }
+}
+
+.replace {
+  max-width: min(440px, 90vw);
+  padding: 20px;
+
+  &::backdrop {
+    background: #0006;
+  }
+}
+
+.replace form,
+.fileActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fileActions {
+  margin-top: 18px;
+}
+
+.app .fileActions button,
+.app .replace button {
+  background: var(--panel);
+  border-color: var(--line);
+
+  &:hover {
+    background: var(--hover);
+  }
+}
+
+.app .replace button:last-child {
+  background: var(--ink);
+  color: var(--panel);
+}
+
+.notice {
+  text-align: center;
+}
+
+@media (width<=760px) {
+  .projectMenu {
+    left: 10px;
+  }
+
+  .header .control {
+    padding-inline: 6px;
+  }
+}
